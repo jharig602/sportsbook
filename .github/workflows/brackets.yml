@@ -37,13 +37,17 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
+        id: checkout
       - uses: actions/setup-python@v5
+        id: python
         with:
           python-version: "3.12"
           cache: pip
       - name: Install dependencies
+        id: deps
         run: pip install -r requirements.txt
       - name: Fetch the bracket
+        id: brackets
         env:
           KIND: ${{ inputs.kind }}
           SEASON: ${{ inputs.season }}
@@ -55,3 +59,15 @@ jobs:
             code=$?
             [ $code -eq 3 ] && echo 'no tournament in season' || exit $code
           }
+
+      # Always last. Most steps above may fail without failing the run, so this is what
+      # notices: it sends each one's own outcome to the app, which pushes to your phone when
+      # something has really broken (web/lib/health.ts).
+      - name: Report how it went
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          WORKFLOW: brackets
+          APP_URL: ${{ secrets.APP_URL }}
+          DISPATCH_SECRET: ${{ secrets.ALERT_DISPATCH_SECRET }}
+        run: python3 collector/report_health.py

@@ -10,7 +10,7 @@ import { HOUSE } from "@/lib/owner";
 import { duePromoReminders, promoReminderKey, timeLeft } from "@/lib/promo-expiry";
 import { promoDue } from "@/lib/promo-window";
 import { listPromos } from "@/lib/promos-db";
-import { listSubscriptions, recordFailure } from "@/lib/push";
+import { listSubscriptions, sendPush } from "@/lib/push";
 import { getFavourites, getTax, promoRemindersSent, recordPromoReminderSent } from "@/lib/settings-db";
 import { DEFAULT_TAX } from "@/lib/tax";
 import type { Promo } from "@/lib/types";
@@ -106,15 +106,7 @@ export async function POST(request: Request) {
       let delivered = 0;
       await Promise.all(
         subscriptions.map(async (subscription) => {
-          try {
-            await webpush.sendNotification(
-              { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
-              payload,
-            );
-            delivered += 1;
-          } catch {
-            await recordFailure(subscription.endpoint);
-          }
+          if ((await sendPush(webpush, subscription, payload)) === null) delivered += 1;
         }),
       );
       // Stamped only once a device took it; a failed send must not spend the reminder.

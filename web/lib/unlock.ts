@@ -72,6 +72,7 @@ export function isOpenPath(pathname: string): boolean {
     pathname === "/.well-known/oauth-authorization-server" ||
     pathname.startsWith("/.well-known/oauth-authorization-server/") ||
     pathname.startsWith("/api/dispatch-") ||
+    pathname === "/api/heartbeat" ||
     pathname === "/api/push/key" ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/sw.js" ||

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { listSubscriptions, recordFailure } from "@/lib/push";
+import { listSubscriptions, sendPush } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
 
@@ -52,20 +52,10 @@ export async function POST() {
     let sent = 0;
     const failures: string[] = [];
     for (const subscription of subscriptions) {
-      try {
-        await webpush.sendNotification(
-          {
-            endpoint: subscription.endpoint,
-            keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-          },
-          payload,
-        );
-        sent += 1;
-      } catch (error) {
-        await recordFailure(subscription.endpoint);
-        // Surfaced rather than swallowed: this endpoint exists to reveal exactly this.
-        failures.push(error instanceof Error ? error.message : String(error));
-      }
+      const failure = await sendPush(webpush, subscription, payload);
+      if (failure === null) sent += 1;
+      // Surfaced rather than swallowed: this endpoint exists to reveal exactly this.
+      else failures.push(failure);
     }
 
     return NextResponse.json({ ok: sent > 0, sent, subscribers: subscriptions.length, failures });

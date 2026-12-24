@@ -7,7 +7,7 @@ import {
   listSubscriptions,
   markNotified,
   pendingAlerts,
-  recordFailure,
+  sendPush,
 } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
@@ -57,19 +57,7 @@ export async function POST(request: Request) {
       const payload = JSON.stringify(alertNotification(alert));
       await Promise.all(
         subscriptions.map(async (subscription) => {
-          try {
-            await webpush.sendNotification(
-              {
-                endpoint: subscription.endpoint,
-                keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-              },
-              payload,
-            );
-            sent += 1;
-          } catch {
-            // A dead endpoint should not fail the batch; five strikes drops it.
-            await recordFailure(subscription.endpoint);
-          }
+          if ((await sendPush(webpush, subscription, payload)) === null) sent += 1;
         }),
       );
     }

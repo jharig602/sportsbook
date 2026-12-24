@@ -335,7 +335,7 @@ stays — it is the daily window the bet of the day uses.
 
 ## Pushes
 
-Eight dispatchers, all `/api/dispatch-*`, all but one called by `collect.yml` after the scores and
+Nine dispatchers, all `/api/dispatch-*`, all but one called by `collect.yml` after the scores and
 odds steps, all guarded by `refuseUnlessDispatcher`, all offering on every run and
 remembering what they sent (GitHub delivers runs at arbitrary minutes):
 
@@ -374,6 +374,32 @@ remembering what they sent (GitHub delivers runs at arbitrary minutes):
   hours after kickoff -- and the loop starts `results-now.yml` (scores + the win/loss push,
   no odds polling) every ten minutes until the final is recorded. Before this a Monday
   night bet sat until Tuesday's 8 AM collect: the schedule has no Monday-night run.
+
+- **Breakdown alert** (`dispatch-health`, `lib/health.ts`, owner's ask 2026-12-24) -- a push
+  when something stops working, again after a day, two, four, and once when it is fixed.
+  Three checks, because each misses what the others see:
+  - *What each step reported.* `collect`, `results-now` and `brackets` end with
+    `collector/report_health.py` (`if: always()`), which posts `steps.*.outcome` -- the
+    result from **before** `continue-on-error`. **A new step needs an `id` and an entry in
+    `PIECES`**, and must not swallow its own failure with `|| echo` (the shop step did).
+    News is two failures in a row at least two hours apart; `popularity` gets 72 hours,
+    because survivorgrid's page empties every Sunday night to Tuesday evening.
+  - *That anything ran.* Vercel's cron (`web/vercel.json`, four a day, the free plan's limit
+    is daily per entry) calls `/api/heartbeat`: nothing for 36 hours, or 14 with a kickoff
+    inside 12, and updates have stopped. A dead GitHub cannot report itself. The path is
+    open (no input, always an empty 204); set `CRON_SECRET` and it is required.
+  - *That the thing was done.* By Sunday 8 AM Central a survivor reminder went out (by when
+    one was last sent, not by the marker that was wrong in November); by the Monday after
+    Selection Sunday the bracket is stored.
+  Season comes from the calendar, never the schedule: a dead collector has no games ahead.
+  Replayed over the 2026 season (`fixtures/collect-runs-2026.json`, a test): November's 33
+  failures are told within six hours and nothing else is said all year. Settings shows the
+  state. `gh workflow run alert-drill.yml` rehearses the real path on practice data.
+  **Blind spot:** the push is sent by the app, so if Vercel or Neon is down it cannot come.
+
+**A phone is dropped only when its push service says it is gone** (404/410), and every push
+goes through `sendPush` (`push.ts`). Until 2026-12-24 failures were counted, never reset, and
+a phone was dropped at five for good. The app also re-registers the phone once a day.
 
 Every response lands in **public** Actions logs: counts only, never teams, results or
 money.
@@ -780,7 +806,7 @@ total as the tiebreaker.
 
 `/brackets` (owner's ask 2026-12-24, for March 2027 and the next playoff), linked from
 Survivor. March Madness and the college playoff, points per round, size and points
-editable (`bracket_rules`; defaults 20 brackets, 1-2-4-8-16-32 and 1-2-4-8). **The objective
+editable (`bracket_rules`; defaults 30 brackets, the owner's guess, 1-2-4-8-16-32 and 1-2-4-8). **The objective
 is winning the pool, not expected points**: a good team few rivals hold beats a slightly
 better one half the pool holds.
 

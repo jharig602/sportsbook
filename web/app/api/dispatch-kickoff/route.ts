@@ -7,7 +7,7 @@ import { getData } from "@/lib/data";
 import { refuseUnlessDispatcher } from "@/lib/dispatch-auth";
 import { kickoffsToAnnounce } from "@/lib/kickoff-push";
 import { HOUSE } from "@/lib/owner";
-import { listSubscriptions, recordFailure } from "@/lib/push";
+import { listSubscriptions, sendPush } from "@/lib/push";
 import type { Score } from "@/lib/settle";
 import { kickoffPushesSent, recordKickoffPushesSent } from "@/lib/settings-db";
 
@@ -74,15 +74,7 @@ export async function POST(request: Request) {
       });
       await Promise.all(
         subscriptions.map(async (subscription) => {
-          try {
-            await webpush.sendNotification(
-              { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
-              payload,
-            );
-            delivered += 1;
-          } catch {
-            await recordFailure(subscription.endpoint);
-          }
+          if ((await sendPush(webpush, subscription, payload)) === null) delivered += 1;
         }),
       );
     }

@@ -1,5 +1,6 @@
 import { Card, PageHeader } from "@/components/ui";
 import { FavouriteTeams } from "@/components/FavouriteTeams";
+import { HealthCard } from "@/components/HealthCard";
 import { PushSettings } from "@/components/PushSettings";
 import { StakeSettings } from "@/components/StakeSettings";
 import { currentSession } from "@/lib/session";
@@ -12,6 +13,9 @@ import { ConnectorSettings } from "@/components/ConnectorSettings";
 import { connectorStatus } from "@/lib/oauth-db";
 import { headers } from "next/headers";
 import { getData } from "@/lib/data";
+import { EMPTY, problems } from "@/lib/health";
+import { healthFacts, healthState } from "@/lib/health-db";
+import { listSubscriptions } from "@/lib/push";
 import { KALSHI_CONFIG, kalshiFlagsVisible, shadowProfit } from "@/lib/kalshi";
 import { eventsWithKalshi, shadowLog, unmatchedEvents, type ShadowRow } from "@/lib/kalshi-db";
 
@@ -123,6 +127,16 @@ export default async function AboutPage() {
     session.role === "owner"
       ? await connectorStatus().catch(() => ({ connections: 0, lastCall: null, callsToday: 0 }))
       : null;
+  // Whether anything has broken (owner only), judged the same way the push is.
+  const checkedAt = new Date(now);
+  const health =
+    session.role === "owner"
+      ? await Promise.all([
+          healthState().catch(() => EMPTY),
+          healthFacts(checkedAt).catch(() => ({ lastPoll: null, kickoffs: [], reminderMissed: false, bracketMissing: null })),
+          listSubscriptions().then((s) => s.length).catch(() => null),
+        ])
+      : null;
   // Teams are a shared setting, written by the owner. A guest would see the picker and
   // then have every save refused, so a guest simply does not get one.
   const owner = session.role === "owner";
@@ -140,6 +154,12 @@ export default async function AboutPage() {
       <Card className="mb-4 px-3 py-3">
         <PushSettings />
       </Card>
+
+      {health ? (
+        <Card className="mb-4 px-3 py-3">
+          <HealthCard state={health[0]} problems={problems(health[0], health[1], checkedAt)} phones={health[2]} />
+        </Card>
+      ) : null}
 
       {owner ? (
         <Card className="mb-4 px-3 py-3">

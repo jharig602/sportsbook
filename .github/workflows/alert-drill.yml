@@ -1,0 +1,20 @@
+name: alert-drill
+
+# Sends a sample breakdown alert to your phone, the same way a real one goes. Run it from the
+# Actions tab whenever you want to know the alert still works. Changes nothing.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send a sample alert
+        env:
+          DRILL: "1"
+          APP_URL: ${{ secrets.APP_URL }}
+          DISPATCH_SECRET: ${{ secrets.ALERT_DISPATCH_SECRET }}
+        run: python3 collector/report_health.py

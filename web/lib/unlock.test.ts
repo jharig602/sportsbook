@@ -59,6 +59,8 @@ test("every write endpoint is behind the gate", () => {
 test("the public VAPID key stays public, but nothing near it does", () => {
   assert.equal(isOpenPath("/api/push/key"), true);
   assert.equal(isOpenPath("/api/push/keys"), false, "no prefix matching on that one");
+  assert.equal(isOpenPath("/api/heartbeat"), true, "Vercel calls it with no cookie");
+  assert.equal(isOpenPath("/api/heartbeat/x"), false, "nor on that one");
 });
 
 test("pages are gated too, so the ledger is not world-readable", () => {

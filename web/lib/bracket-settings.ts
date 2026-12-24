@@ -10,9 +10,10 @@ import { consistent, pointUnit, type Bracket, type BracketKind, type Picks, type
 export const KINDS: BracketKind[] = ["ncaab", "cfp"];
 export const KIND_LABEL: Record<BracketKind, string> = { ncaab: "March Madness", cfp: "College playoff" };
 
+/** Thirty is the owner's guess at both pools (2026-12-24). */
 export const DEFAULT_RULES: Record<BracketKind, PoolRules> = {
-  ncaab: { size: 20, points: [1, 2, 4, 8, 16, 32] },
-  cfp: { size: 20, points: [1, 2, 4, 8] },
+  ncaab: { size: 30, points: [1, 2, 4, 8, 16, 32] },
+  cfp: { size: 30, points: [1, 2, 4, 8] },
 };
 
 export const MAX_POOL = 5000;

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { refuseUnlessDispatcher } from "@/lib/dispatch-auth";
 
-import { listSubscriptions, recordFailure } from "@/lib/push";
+import { listSubscriptions, sendPush } from "@/lib/push";
 import { poolLabel, recordSurvivorSent, survivorSent } from "@/lib/settings-db";
 import { survivorPlans } from "@/lib/survivor-plans";
 import { windowFor, windowLabel } from "@/lib/survivor-window";
@@ -100,18 +100,7 @@ export async function POST(request: Request) {
     let sent = 0;
     await Promise.all(
       subscriptions.map(async (subscription) => {
-        try {
-          await webpush.sendNotification(
-            {
-              endpoint: subscription.endpoint,
-              keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-            },
-            payload,
-          );
-          sent += 1;
-        } catch {
-          await recordFailure(subscription.endpoint);
-        }
+        if ((await sendPush(webpush, subscription, payload)) === null) sent += 1;
       }),
     );
 

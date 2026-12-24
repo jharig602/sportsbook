@@ -4,7 +4,7 @@ import { listBets } from "@/lib/bets-db";
 import { getData } from "@/lib/data";
 import { refuseUnlessDispatcher } from "@/lib/dispatch-auth";
 import { HOUSE } from "@/lib/owner";
-import { listSubscriptions, recordFailure } from "@/lib/push";
+import { listSubscriptions, sendPush } from "@/lib/push";
 import { quietHours, resultsToAnnounce, SUMMARY_OVER, summarise } from "@/lib/result-push";
 import type { Score } from "@/lib/settle";
 import { recordResultPushesSent, resultPushesSent } from "@/lib/settings-db";
@@ -80,18 +80,7 @@ export async function POST(request: Request) {
     for (const payload of payloads) {
       await Promise.all(
         subscriptions.map(async (subscription) => {
-          try {
-            await webpush.sendNotification(
-              {
-                endpoint: subscription.endpoint,
-                keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-              },
-              JSON.stringify({ ...payload, renotify: true }),
-            );
-            delivered += 1;
-          } catch {
-            await recordFailure(subscription.endpoint);
-          }
+          if ((await sendPush(webpush, subscription, JSON.stringify({ ...payload, renotify: true }))) === null) delivered += 1;
         }),
       );
     }

@@ -80,16 +80,20 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        id: checkout
 
       - uses: actions/setup-python@v5
+        id: python
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Install dependencies
+        id: deps
         run: pip install -r requirements.txt
 
       - name: Verify the database URL is present
+        id: dburl
         run: |
           if [ -z "$DATABASE_URL" ]; then
             echo "DATABASE_URL secret is not set. Add it in Settings > Secrets > Actions."
@@ -101,11 +105,13 @@ jobs:
       # a legitimate outcome midweek and must not fail the run — only 2 (incomplete,
       # i.e. real errors occurred) should.
       - name: Collect NCAAF odds
+        id: odds_ncaaf
         run: |
           python collector/odds_poller.py --league ncaaf --days 8 --postgres || \
             { code=$?; [ $code -eq 3 ] && echo "no NCAAF data this window" || exit $code; }
 
       - name: Collect NFL odds
+        id: odds_nfl
         run: |
           python collector/odds_poller.py --league nfl --days 8 --postgres || \
             { code=$?; [ $code -eq 3 ] && echo "no NFL data this window" || exit $code; }
@@ -123,6 +129,7 @@ jobs:
       #
       # Skips cleanly with exit 3 when ODDS_API_KEY is unset, like the notify step.
       - name: Shop other books for a second opinion
+        id: other_books
         continue-on-error: true
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
@@ -136,10 +143,12 @@ jobs:
       # board and the other books, so its flags compare against this run's prices. Never
       # fails the run: a missing exchange price is a thinner check, not a broken board.
       - name: Kalshi prices
+        id: kalshi
         continue-on-error: true
         run: python collector/kalshi.py --postgres
 
       - name: Capture final scores
+        id: scores
         run: |
           for league in ncaaf nfl; do
             python collector/results.py --league $league --start-date "$(date -u -d '3 days ago' +%F)" \
@@ -149,10 +158,12 @@ jobs:
       # Player-prop legs settled from the final box score (collector/prop_results.py).
       # Never fails the run; a leg it cannot settle waits for a tap on the Bets page.
       - name: Settle prop legs
+        id: props
         continue-on-error: true
         run: python collector/prop_results.py --postgres
 
       - name: Detect alerts, grade settled games, refit calibration
+        id: grading
         run: python collector/pipeline.py --postgres
 
       # Skipped until APP_URL and ALERT_DISPATCH_SECRET are set, so the workflow is
@@ -163,6 +174,7 @@ jobs:
       # 13-person pool apart from a 137-person one: survival alone says take the
       # biggest favourite, but a pool pays the last entrant standing.
       - name: Fetch survivor pick popularity
+        id: popularity
         continue-on-error: true
         run: |
           python collector/pick_popularity.py --postgres || {
@@ -179,6 +191,7 @@ jobs:
       # because the Record page and the edge calibration read it. Drop ?notify=0 to turn
       # the alerts back on.
       - name: Record line-shopping picks (alerts off)
+        id: shop_picks
         continue-on-error: true
         env:
           APP_URL: ${{ secrets.APP_URL }}
@@ -190,8 +203,7 @@ jobs:
           fi
           curl --fail --silent --show-error --max-time 60 \
             -X POST "$APP_URL/api/dispatch-shop?notify=0" \
-            -H "Authorization: Bearer $DISPATCH_SECRET" \
-            || echo "dispatch failed; these alerts stay pending for the next run"
+            -H "Authorization: Bearer $DISPATCH_SECRET"
 
       # Raw response bodies are the only table that grows dangerously against Neon's
       # 0.5 GB free tier. Snapshots, alerts and grades are small and are kept forever.
@@ -201,6 +213,7 @@ jobs:
       # reminder, which has ended. Sent at most once a day, and only when there is a
       # bet -- a notification that arrives regardless is one you stop reading.
       - name: Bet of the day
+        id: daily
         continue-on-error: true
         env:
           APP_URL: ${{ secrets.APP_URL }}
@@ -229,6 +242,7 @@ jobs:
       # offer-every-run design: the endpoint decides, and remembers which games
       # it has already announced.
       - name: Favourite team push
+        id: favourite
         continue-on-error: true
         env:
           APP_URL: ${{ secrets.APP_URL }}
@@ -246,6 +260,7 @@ jobs:
       # expires, daytime only, naming the best use on the board for a boost or bonus
       # bet. Counts only in the response (these logs are public).
       - name: Expiring promo push
+        id: promo_expiry
         continue-on-error: true
         env:
           APP_URL: ${{ secrets.APP_URL }}
@@ -263,6 +278,7 @@ jobs:
       # 'Capture final scores' above, so the scores it reads are this run's. Held
       # overnight and sent by the first run after 8 AM Central.
       - name: Win and loss push
+        id: results_push
         continue-on-error: true
         env:
           APP_URL: ${{ secrets.APP_URL }}
@@ -291,6 +307,7 @@ jobs:
       # costs ESPN six requests plus one refit of the ratings a day until the bracket
       # locks. brackets.yml covers March, when there is no football to run this for.
       - name: Tournament brackets
+        id: brackets
         continue-on-error: true
         run: |
           python collector/brackets.py --postgres || {
@@ -306,6 +323,7 @@ jobs:
       # to look again, and a change-triggered alert cannot say it. The endpoint
       # decides whether the moment qualifies and sends once per window.
       - name: Survivor pick reminder
+        id: survivor
         continue-on-error: true
         env:
           APP_URL: ${{ secrets.APP_URL }}
@@ -323,6 +341,7 @@ jobs:
       # ~5x the cycles means ~5x the bodies. They exist to audit a parse that looks
       # wrong, which is a thing you do within days, not within a month.
       - name: Prune raw responses older than 7 days
+        id: prune
         run: |
           python -c "
           import os, sys
@@ -332,3 +351,15 @@ jobs:
           with psycopg.connect(os.environ['DATABASE_URL']) as connection:
               print('pruned raw responses:', prune_raw_responses(connection, keep_days=7))
           "
+
+      # Always last. Most steps above may fail without failing the run, so this is what
+      # notices: it sends each one's own outcome to the app, which pushes to your phone when
+      # something has really broken (web/lib/health.ts).
+      - name: Report how it went
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          WORKFLOW: collect
+          APP_URL: ${{ secrets.APP_URL }}
+          DISPATCH_SECRET: ${{ secrets.ALERT_DISPATCH_SECRET }}
+        run: python3 collector/report_health.py

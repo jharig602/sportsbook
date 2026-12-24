@@ -5,7 +5,7 @@ import { refuseUnlessDispatcher } from "@/lib/dispatch-auth";
 import { allBookLines } from "@/lib/book-lines";
 import { buildBoardShop } from "@/lib/board-shop";
 import { getData } from "@/lib/data";
-import { listSubscriptions, recordFailure } from "@/lib/push";
+import { listSubscriptions, sendPush } from "@/lib/push";
 import { getMyBooks, notifiedOffers, recordNotified } from "@/lib/settings-db";
 import { selectAlerts, shopNotification, notificationRecord } from "@/lib/shop-alerts";
 import { recordLineCensus } from "@/lib/census";
@@ -137,18 +137,9 @@ export async function POST(request: Request) {
       let anyDelivered = false;
       await Promise.all(
         subscriptions.map(async (subscription) => {
-          try {
-            await webpush.sendNotification(
-              {
-                endpoint: subscription.endpoint,
-                keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-              },
-              payload,
-            );
+          if ((await sendPush(webpush, subscription, payload)) === null) {
             sent += 1;
             anyDelivered = true;
-          } catch {
-            await recordFailure(subscription.endpoint);
           }
         }),
       );

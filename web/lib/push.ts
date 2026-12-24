@@ -62,7 +62,7 @@ export async function deleteSubscription(endpoint: string): Promise<void> {
 export async function listSubscriptions(): Promise<StoredSubscription[]> {
   const db = await getPool();
   const result = await db.query(
-    "SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE failure_count < 5",
+    "SELECT endpoint, p256dh, auth FROM push_subscriptions",
   );
   return result.rows as StoredSubscription[];
 }
@@ -95,7 +95,50 @@ export async function markNotified(alertIds: string[]): Promise<void> {
   ]);
 }
 
-export async function recordFailure(endpoint: string): Promise<void> {
+/** The push service's way of saying this phone is gone for good: unsubscribed or removed. */
+export const isGone = (error: unknown) =>
+  [404, 410].includes((error as { statusCode?: number } | null)?.statusCode ?? 0);
+
+type Sender = { sendNotification(subscription: object, payload: string): Promise<unknown> };
+
+/**
+ * Send one push to one phone: null if it was taken, or why not.
+ *
+ * Every push in the app goes through here. Until 2026-12-24 each sender counted its own
+ * failures, nothing ever set the count back, and a phone was dropped at five: five bad
+ * moments over a whole season, and it silently got nothing again. Now a phone is dropped
+ * only when its push service says it no longer exists. Any other failure is a bad moment,
+ * and trying again next time costs nothing.
+ */
+export async function sendPush(webpush: Sender, to: StoredSubscription, payload: string): Promise<string | null> {
+  try {
+    await webpush.sendNotification({ endpoint: to.endpoint, keys: { p256dh: to.p256dh, auth: to.auth } }, payload);
+    return null;
+  } catch (error) {
+    try {
+      if (isGone(error)) await deleteSubscription(to.endpoint);
+      else await recordFailure(to.endpoint);
+    } catch {
+      // Bookkeeping must not stop the next phone being tried.
+    }
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** Send to every phone signed up. Returns how many took it. */
+export async function pushToAll(message: { title: string; body: string; tag: string; url: string; renotify?: boolean }): Promise<number> {
+  const publicKey = process.env.VAPID_PUBLIC_KEY;
+  const privateKey = process.env.VAPID_PRIVATE_KEY;
+  if (!publicKey || !privateKey) throw new Error("VAPID keys are not configured.");
+  const webpush = (await import("web-push")).default;
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT ?? "mailto:alerts@example.com", publicKey, privateKey);
+  const payload = JSON.stringify(message);
+  const results = await Promise.all((await listSubscriptions()).map((s) => sendPush(webpush, s, payload)));
+  return results.filter((r) => r === null).length;
+}
+
+/** Failures ever, for looking into a phone that is not getting anything. Decides nothing. */
+async function recordFailure(endpoint: string): Promise<void> {
   const db = await getPool();
   await db.query(
     "UPDATE push_subscriptions SET failure_count = failure_count + 1 WHERE endpoint = $1",

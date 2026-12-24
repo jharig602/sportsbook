@@ -120,3 +120,18 @@ jobs:
             fi
             sleep "$wait"
           done
+
+      # The watcher is what starts the updates on time, so its own failures matter too.
+      # Inline rather than report_health.py: this job never checks the repository out.
+      - name: Report how it went
+        if: ${{ !cancelled() }}
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          DISPATCH_SECRET: ${{ secrets.ALERT_DISPATCH_SECRET }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          [ -z "$APP_URL" ] || [ -z "$DISPATCH_SECRET" ] || \
+            curl --fail --silent --show-error --max-time 60 --retry 2 -X POST \
+              "$APP_URL/api/dispatch-health" \
+              -H "Authorization: Bearer $DISPATCH_SECRET" -H "Content-Type: application/json" \
+              -d "{\"workflow\":\"kickoff-watch\",\"steps\":{\"kickoff\":\"$OUTCOME\"}}"

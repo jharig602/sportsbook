@@ -12,7 +12,7 @@ import { describeCost, dueFavouriteGames, favouriteKey } from "@/lib/favourite-p
 import { formatKickoff } from "@/lib/format";
 import { HOUSE } from "@/lib/owner";
 import { promoDue } from "@/lib/promo-window";
-import { listSubscriptions, recordFailure } from "@/lib/push";
+import { listSubscriptions, sendPush } from "@/lib/push";
 import {
   favouritePushesSent,
   getFavourites,
@@ -141,18 +141,7 @@ export async function POST(request: Request) {
       let delivered = 0;
       await Promise.all(
         subscriptions.map(async (subscription) => {
-          try {
-            await webpush.sendNotification(
-              {
-                endpoint: subscription.endpoint,
-                keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-              },
-              payload,
-            );
-            delivered += 1;
-          } catch {
-            await recordFailure(subscription.endpoint);
-          }
+          if ((await sendPush(webpush, subscription, payload)) === null) delivered += 1;
         }),
       );
       // Stamped only once a device actually took it; a failed send must not spend the game.
