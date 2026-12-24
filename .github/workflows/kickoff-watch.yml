@@ -1,6 +1,6 @@
 name: kickoff-watch
 
-# Push when a game you have bet on kicks off.
+# Push when a game you have bet on kicks off, and start the collector when it is due.
 #
 # Not a step in `collect`, because collect cannot keep time: GitHub's scheduler drops
 # most of what a dense cron asks for and delivers the rest at arbitrary minutes, and a
@@ -21,6 +21,14 @@ name: kickoff-watch
 # on should be over; from then the loop starts results-now (scores + the win/loss push)
 # every ten minutes until its final is recorded. That is what settles a Monday night
 # bet on Monday night: the collector has no run then at all.
+#
+# And it keeps the odds fresh. The response's `collect` says when the collector is next due
+# (web/lib/collect-due.ts: every half hour in the three hours before a kickoff, every
+# three on game day, never overnight), and the loop starts `collect` then. GitHub's
+# scheduler was delivering two of the four weekday runs, some days none before evening.
+# With no game inside a day and a half `collect` is null and the watcher exits as before.
+# When only `collect` is ahead it sleeps the whole wait: the database suspends itself
+# between calls, and asking every ten minutes around the clock would keep it awake.
 #
 # Nothing about the bets is printed: these logs are public. The loop reads `sent`,
 # `next` and `settle` from the response and logs only counts.
@@ -62,6 +70,7 @@ jobs:
           deadline=$(( $(date +%s) + 330 * 60 ))
           failures=0
           last_settle=0
+          last_collect=0
           while :; do
             if ! body=$(curl --fail --silent --show-error --max-time 60 -X POST \
                 "$APP_URL/api/dispatch-kickoff" \
@@ -76,9 +85,10 @@ jobs:
             sent=$(jq -r '.sent // 0' <<<"$body")
             next=$(jq -r '.next // empty' <<<"$body")
             settle=$(jq -r '.settle // empty' <<<"$body")
+            collect=$(jq -r '.collect // empty' <<<"$body")
             [ "$sent" != "0" ] && echo "sent $sent"
-            if [ -z "$next" ] && [ -z "$settle" ]; then
-              echo "no kickoffs ahead and nothing waiting on a score; done"
+            if [ -z "$next" ] && [ -z "$settle" ] && [ -z "$collect" ]; then
+              echo "no kickoffs ahead, nothing waiting on a score, no odds due; done"
               exit 0
             fi
             # A final is due: record scores, at most once every ten minutes.
@@ -86,12 +96,25 @@ jobs:
               gh workflow run results-now.yml --ref main && echo "results check started"
               last_settle=$(date +%s)
             fi
+            # Odds are due. At most once every twenty minutes, so a collector that keeps
+            # failing is retried rather than started on every pass.
+            if [ -n "$collect" ] && [ "$collect" -eq 0 ] && [ $(( $(date +%s) - last_collect )) -ge 1200 ]; then
+              gh workflow run collect.yml --ref main && echo "odds update started"
+              last_collect=$(date +%s)
+            fi
             wait=600
+            # Only the odds ahead: sleep until they are due.
+            [ -z "$next" ] && [ -z "$settle" ] && [ "$collect" -gt 0 ] && wait=$collect
+            [ -n "$collect" ] && [ "$collect" -gt 0 ] && [ "$collect" -lt "$wait" ] && wait=$collect
             [ -n "$next" ] && [ "$next" -lt "$wait" ] && wait=$next
             [ -n "$settle" ] && [ "$settle" -gt 0 ] && [ "$settle" -lt "$wait" ] && wait=$settle
             [ "$wait" -lt 15 ] && wait=15
-            if [ $(( $(date +%s) + wait )) -ge "$deadline" ]; then
-              echo "time cap reached with kickoffs ahead; starting a successor"
+            left=$(( deadline - $(date +%s) ))
+            if [ "$wait" -ge "$left" ]; then
+              # Sleep out this run's own time first. A wait longer than a whole run (the
+              # overnight one) would otherwise hand over at once, again and again.
+              [ "$left" -gt 0 ] && sleep "$left"
+              echo "time cap reached with more ahead; starting a successor"
               gh workflow run kickoff-watch.yml --ref main
               exit 0
             fi

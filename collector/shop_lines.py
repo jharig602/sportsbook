@@ -89,6 +89,40 @@ EXHAUSTED_CREDITS = 30
 LOW_CREDIT_KICKOFF_HOURS = 6.0
 
 
+#: What the near-kickoff interval costs, for `near_interval`: two leagues at three credits
+#: each, across the sixteen hours a day the collector runs at all.
+CREDITS_PER_ROUND = 6
+WAKING_HOURS = 16.0
+#: Football is played on about five days in seven, so a game day can spend more than an
+#: even share of what is left -- fading out over the month's last week, when there are
+#: fewer idle days left to have saved for.
+GAME_DAY_SHARE = 1.5
+#: However thin the budget, a game day is still worth a look this often. The floors above
+#: do the rest.
+MAX_NEAR_HOURS = 8.0
+
+
+def near_interval(credits_left: int | None, now: datetime) -> float:
+    """Hours between polls near kickoff, stretched so the month's credits last.
+
+    The three-hour interval never mattered while GitHub delivered two to five runs a day.
+    Now that the watcher starts the collector on time it does: three hours on every game
+    day is about 650 credits a month against the 500 there are, which would leave the last
+    week of every month with nothing. The quota resets on the 1st.
+    """
+    if credits_left is None:
+        return INTERVAL_NEAR_HOURS
+    reset = (now.replace(day=1) + timedelta(days=32)).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0)
+    days_left = max((reset - now).total_seconds() / 86400.0, 0.5)
+    share = 1.0 + (GAME_DAY_SHARE - 1.0) * min(1.0, days_left / 7.0)
+    # Spread what can be spent: the last EXHAUSTED_CREDITS are never touched.
+    today = (credits_left - EXHAUSTED_CREDITS) / days_left * share
+    if today <= 0:
+        return MAX_NEAR_HOURS
+    return min(MAX_NEAR_HOURS, max(INTERVAL_NEAR_HOURS, CREDITS_PER_ROUND * WAKING_HOURS / today))
+
+
 def _remaining_credits(headers: dict[str, str]) -> int | None:
     """The provider's own count of what is left this month, if it said."""
     raw = headers.get("x-requests-remaining")
@@ -173,9 +207,9 @@ def should_poll(games: list[Candidate], last: datetime | None, now: datetime,
         if hours_to_kickoff > LOW_CREDIT_KICKOFF_HOURS:
             return False, (f"{credits_left} credits left; saving them for games inside "
                            f"{LOW_CREDIT_KICKOFF_HOURS:.0f}h (next is {hours_to_kickoff:.1f}h out)")
-        interval = INTERVAL_NEAR_HOURS
+        interval = near_interval(credits_left, now)
     else:
-        interval = INTERVAL_NEAR_HOURS if hours_to_kickoff <= NEAR_KICKOFF_HOURS else INTERVAL_FAR_HOURS
+        interval = near_interval(credits_left, now) if hours_to_kickoff <= NEAR_KICKOFF_HOURS else INTERVAL_FAR_HOURS
 
     if last is None:
         return True, "never polled this league"
@@ -183,7 +217,7 @@ def should_poll(games: list[Candidate], last: datetime | None, now: datetime,
     age_hours = (now - last).total_seconds() / 3600.0
     if age_hours < interval:
         return False, (f"last polled {age_hours:.1f}h ago; next game is "
-                       f"{hours_to_kickoff:.1f}h out so the interval is {interval:.0f}h")
+                       f"{hours_to_kickoff:.1f}h out so the interval is {interval:.3g}h")
     return True, (f"last polled {age_hours:.1f}h ago, next game {hours_to_kickoff:.1f}h out")
 
 

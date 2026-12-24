@@ -500,3 +500,37 @@ def test_a_near_miss_is_flagged_as_an_alias_problem(monkeypatch):
                         monkeypatch=monkeypatch)
     if summary["coverage"] < 1.0:
         assert "alias" in summary["uncovered_detail"], summary["uncovered_detail"]
+
+
+# --- making the month's credits last ----------------------------------------------
+
+def test_the_interval_stretches_when_the_month_is_running_ahead_of_its_credits():
+    start = datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
+    assert 3.0 < sl.near_interval(500, start) < 5.0, "a full month cannot afford three hours"
+    assert sl.near_interval(320, datetime(2026, 12, 24, 17, tzinfo=timezone.utc)) == 3.0, "a surplus can"
+    assert sl.near_interval(110, start) == sl.MAX_NEAR_HOURS, "nearly spent on the 1st"
+    assert sl.near_interval(None, start) == sl.INTERVAL_NEAR_HOURS, "unknown is not empty"
+
+
+def test_the_interval_reads_december_as_ending_in_january():
+    assert sl.near_interval(200, datetime(2026, 12, 31, 20, tzinfo=timezone.utc)) == 3.0
+
+
+def test_a_football_month_polled_on_time_still_has_prices_on_its_last_day():
+    """The whole month, a run every half hour, both leagues, five game days a week.
+
+    Spending the remainder on the 30th is right, since unused credits expire. Running out
+    on the 22nd, as a flat three hours does, is what this guards against.
+    """
+    now = datetime(2026, 11, 1, 14, tzinfo=timezone.utc)
+    left, last = 500, {"a": None, "b": None}
+    while now.month == 11:
+        if now.weekday() not in (1, 2) and 14 <= now.hour or now.hour < 5:
+            from team_match import Candidate
+            soon = [Candidate("1", "Home", "Away", now + timedelta(hours=5))]
+            for league in last:
+                if sl.should_poll(soon, last[league], now, left)[0]:
+                    left, last[league] = left - 3, now
+        now += timedelta(minutes=30)
+    assert min(last.values()).day == 30, last
+    assert left < 100, f"{left} left unused at the end of the month"

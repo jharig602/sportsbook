@@ -36,6 +36,10 @@ name: collect
 # Nothing runs between roughly midnight and 8am CT on any day. No games, no repricing,
 # and the requests would be spent on an unchanged board.
 #
+# It did not improve: on 2026-12-24 the board was fifteen hours old by midday. So the kickoff
+# watcher now starts this workflow when a run is due (web/lib/collect-due.ts), and the
+# cron below is the backstop that restarts a watcher that died.
+#
 # Whether GitHub actually delivers this is visible rather than assumed: the Freshness
 # line on Record, Shop and Bets reports the measured median gap between real cycles and
 # warns when it doubles. If the delivered cadence does not improve, that is the evidence

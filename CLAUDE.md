@@ -209,6 +209,20 @@ real limits, measured:
 And the one none of those capture: **lines barely move midweek.** NCAAF prices are 6%
 populated 13 days out. Polling hard on a Tuesday is watching nothing happen, repeatedly.
 
+**The kickoff watcher starts collect on time** (2026-12-24). GitHub delivered two of the four
+weekday runs, and the board was 15 hours old by midday with a game that night.
+`dispatch-kickoff` now also returns `collect`, the seconds until a run is due
+(`web/lib/collect-due.ts`): every 30 minutes in the 3 hours before any kickoff, every 3
+hours inside 18, every 6 inside 36, never midnight-8 AM Central, null with no game that
+close. The watcher sleeps until then and starts `collect.yml` with the workflow's own
+token, so there is no key to manage. The cron is the backstop: any run it delivers starts a
+watcher. The watcher therefore runs nearly around the clock in season and exits out of it.
+
+**Odds API credits are paced** (`near_interval`, `shop_lines.py`). Runs arriving on time made
+the flat 3-hour interval affordable only until about the 22nd of a football month
+(simulated). The interval stretches to spread what is left to the 1st, when the quota resets
+(260 left on 2026-11-29, 494 on 12-02).
+
 Consequences that are already handled, and must stay handled:
 
 - Anything time-gated uses a **wide window** plus a **stored "already sent" marker**,
