@@ -119,7 +119,7 @@ const handler = createMcpHandler(
         title: "Line shop",
         description:
           "Find where one sportsbook's price disagrees with the rest of the market, ranked by how the price compares with fair (the other books' de-vigged consensus). " +
-          "Use when the user asks for outliers, value, or the best price on something. A good price is not a profit: this season's were worth about 0.5% less than they cost by kickoff, so never present one as a bet that makes money. " +
+          "Use when the user asks for outliers, value, or the best price on something. A good price is not a profit: this season's were worth about 0.9% less than they cost by kickoff, so never present one as a bet that makes money. " +
           "Offshore books are excluded unless include_offshore is true. Every row has as_of and stale (over 10 minutes old).",
         inputSchema: z.object({
           book: z.string().optional().describe('Only this book, e.g. "FanDuel".'),

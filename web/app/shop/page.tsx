@@ -315,8 +315,8 @@ export default async function ShopPage({
         <p className="mt-2 text-[12px] leading-relaxed text-slate-400">
           <span className="text-slate-300">What it has been worth.</span> A line taken at
           random was worth about 4.4% less than it cost this season. The best prices were
-          worth about 0.5% less. So shopping saves roughly four cents on the dollar, and has
-          not beaten the market: by kickoff the other books had usually moved to meet it.
+          worth about 0.9% less. So shopping saves roughly three and a half cents on the
+          dollar, and has not beaten the market: by kickoff the other books had usually moved to meet it.
           Until December 24 this page also counted the middle line as a coin flip even when
           the books charged more for one side, which made some prices look better than they
           were.

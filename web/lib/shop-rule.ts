@@ -33,7 +33,7 @@ export function shopRuleSql(which: "now" | "before" = "now"): string {
 
 /** What a good price has been worth, wherever one is shown. See `scripts/closing-value.ts`. */
 export const PRICE_NOT_PROFIT =
-  "A good price, not a proven profit: this season's picks were worth about 0.5% less than they cost by kickoff.";
+  "A good price, not a proven profit: this season's picks were worth about 0.9% less than they cost by kickoff.";
 
 /** "priced 3.2% better than fair". The price alone, before any learned correction. */
 export function vsFair(roi: number): string {

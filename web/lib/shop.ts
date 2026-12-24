@@ -17,7 +17,7 @@ import type { Market, Side } from "./types";
  * outright, where a same-book inconsistency never does.
  *
  * What it has been worth: a better price, not a profit. By the last prices before kickoff
- * the 2026 picks were worth 0.5% less than they cost (`scripts/closing-value.ts`), against
+ * the 2026 picks were worth 0.9% less than they cost (`scripts/closing-value.ts`), against
  * about 4.4% less for a line taken at random.
  *
  * Everything here is per-side and leave-one-out: the consensus a quote is measured
@@ -201,7 +201,7 @@ export interface BookView {
  * being priced, counting how often games land on the margins in between.
  * Until 2026-12-24 the middle line counted as a coin flip whatever the books
  * charged for it. A book at -3 (-125) does not think -3 is a coin flip, so every cheap price
- * on the unpopular side read as an edge: the picks claimed +1.8% where +1.1% was there.
+ * on the unpopular side read as an edge: the picks claimed +1.8% where +0.7% was there.
  */
 export function fairFromBooks(
   views: BookView[],
