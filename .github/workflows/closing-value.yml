@@ -1,0 +1,27 @@
+name: closing-value
+
+# Whether the line-shopping picks beat the last prices before kickoff. Read-only; prints
+# counts and averages only.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: npm ci --prefix web
+      - name: Measure
+        run: |
+          cd web
+          npx tsx scripts/closing-value.ts

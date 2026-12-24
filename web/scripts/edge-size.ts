@@ -16,29 +16,11 @@
  * Env: DATABASE_URL.
  */
 import { listCensus } from "../lib/census";
+import { PICK_BANDS, summary, type Result } from "../lib/clustered-return";
 import { calibrate, collapseCensus, gradeCensus } from "../lib/edge-calibration";
 import { profitPerDollar } from "../lib/profit-boost";
 import { collapseByOutcome } from "../lib/shop-record";
 import type { ShopGrade } from "../lib/types";
-
-export interface Result {
-  event: string;
-  /** Per $1: the payout on a win, -1 on a loss, 0 on a push. */
-  profit: number;
-  predicted: number;
-}
-
-/** Return per $1, with a standard error that treats each game as one draw. */
-export function summary(rows: Result[]) {
-  const n = rows.length;
-  if (n === 0) return null;
-  const roi = rows.reduce((s, r) => s + r.profit, 0) / n;
-  const games = new Map<string, number>();
-  for (const r of rows) games.set(r.event, (games.get(r.event) ?? 0) + r.profit - roi);
-  const g = games.size;
-  const se = g > 1 ? (Math.sqrt([...games.values()].reduce((s, v) => s + v * v, 0)) / n) * Math.sqrt(g / (g - 1)) : NaN;
-  return { n, games: g, roi, se, predicted: rows.reduce((s, r) => s + r.predicted, 0) / n };
-}
 
 function print(label: string, rows: Result[]) {
   const s = summary(rows);
@@ -47,7 +29,6 @@ function print(label: string, rows: Result[]) {
   console.log(`${label.padEnd(26)} n=${String(s.n).padStart(6)} games=${String(s.games).padStart(5)}  returned ${pc(s.roi).padStart(7)} ±${(196 * s.se).toFixed(1)}  predicted ${pc(s.predicted)}`);
 }
 
-export const PICK_BANDS = [0, 0.01, 0.02, 0.03, 0.05, Infinity];
 export const EDGE_BANDS = [-Infinity, -4, -2, 0, 1, 2, 3, Infinity];
 
 async function main(url: string) {
