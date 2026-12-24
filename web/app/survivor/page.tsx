@@ -422,9 +422,10 @@ export default async function SurvivorPage({
   return (
     <>
       <PageHeader title="Survivor" subtitle="One team a week, each team only once">
-        <Link href="/confidence" className="text-[12px] text-sky-400">
-          Confidence picks &rarr;
-        </Link>
+        <span className="flex gap-3 text-[12px] text-sky-400">
+          <Link href="/confidence">Confidence</Link>
+          <Link href="/brackets">Brackets &rarr;</Link>
+        </span>
       </PageHeader>
 
       {checked && checkedPlan ? (

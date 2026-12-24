@@ -234,7 +234,7 @@ Consequences that are already handled, and must stay handled:
 
 ## Schema
 
-`collector/schema.py` owns it. `ANALYTICS_SCHEMA_VERSION` is currently **28** (v28 `scope` on `oauth_codes`/`oauth_tokens`, so a read-only approval stays read-only; v27 the Claude connector's sign-in: `oauth_clients`, `oauth_codes`, `oauth_tokens`, all secrets as SHA-256, plus the `mcp_calls` audit log; v26 player-prop legs in `bets` + `leg_results`, unpriced parlay legs; v25 `exchange_props`, Kalshi player props; v24 added the four `exchange_*` tables for Kalshi; v23 widened `bets_side_check` for odd/even, Postgres-only via `POSTGRES_MIGRATIONS`, since DuckDB cannot replace a CHECK).
+`collector/schema.py` owns it. `ANALYTICS_SCHEMA_VERSION` is currently **29** (v29 `brackets`, one row per tournament; v28 `scope` on `oauth_codes`/`oauth_tokens`, so a read-only approval stays read-only; v27 the Claude connector's sign-in: `oauth_clients`, `oauth_codes`, `oauth_tokens`, all secrets as SHA-256, plus the `mcp_calls` audit log; v26 player-prop legs in `bets` + `leg_results`, unpriced parlay legs; v25 `exchange_props`, Kalshi player props; v24 added the four `exchange_*` tables for Kalshi; v23 widened `bets_side_check` for odd/even, Postgres-only via `POSTGRES_MIGRATIONS`, since DuckDB cannot replace a CHECK).
 
 Additive tables go in the DDL (all `CREATE TABLE IF NOT EXISTS`). **New columns must be
 added to `ANALYTICS_MIGRATIONS`** or they will not exist on an upgraded database.
@@ -773,6 +773,46 @@ total as the tiebreaker.
   the +0.6 NFL lean, rounded.
 - Nothing on the page simulates at request time; the weekly rule's numbers are from the
   backtest above.
+
+---
+
+## Bracket pools
+
+`/brackets` (owner's ask 2026-12-24, for March 2027 and the next playoff), linked from
+Survivor. March Madness and the college playoff, points per round, size and points
+editable (`bracket_rules`; defaults 20 brackets, 1-2-4-8-16-32 and 1-2-4-8). **The objective
+is winning the pool, not expected points**: a good team few rivals hold beats a slightly
+better one half the pool holds.
+
+- **Collected, never fetched by the app** (`collector/brackets.py`, table `brackets`): ESPN
+  refuses Vercel. Bracket, seeds, results and the public's real pick share in every game
+  come from ESPN's contest feed (`gambit-api`, keys in `KINDS`), one row per tournament,
+  replaced. Runs in `collect.yml` (exit 3 = out of season) and in `brackets.yml`, which
+  has its own March crons because `collect` can be quiet then. By hand:
+  `gh workflow run brackets.yml -f kind=ncaab -f season=2026`.
+- **Ratings** are our own ridge fit on the season's scores **before the lock**, frozen at the
+  lock, neutral courts carrying no home term (`Game.neutral`). Tested on tournaments the fit
+  never saw: basketball 401 games 2021-26, log loss 0.557, 71% right, better than seeds and
+  close to closing moneylines; football 157 bowl/playoff games, 0.652, **61% right**. Folding
+  round-one lines into the ratings made later rounds worse, so a line prices only its own
+  matchup.
+- **Engine** (`bracket.ts`, pure): rivals are whole brackets drawn to reproduce the public's
+  share in every round; the search climbs from the most-points bracket behind each of 8
+  champions, and the shown chance comes from **fresh simulations the search never saw**.
+  Options within the simulation's own error of the best are `level`, and the one with the
+  most expected points is submitted.
+- **Backtest, real results, public-like rivals -- proves little.** March 2023-26, average real
+  chance: 10-person 10.6% (even share 10%, claimed 27%); 30-person 21.1% (3.3%, claimed 11%);
+  100-person 21.2% (1%, claimed 5%). **All of the last two is one year**, 2026's Michigan; the
+  other three lost. Before the `level` rule the 100-person figure was 0%, so one near-tie
+  decides it. Playoff 2024-25: 10-person 9.7%, 30- and 100-person 0% -- no evidence it works.
+  Do not tune on six tournaments, and do not quote the claimed chances as a track record.
+- **Submitted bracket** (`bracket_entries`, key `ncaab:2027`) stores **places** ("2.11"), not
+  teams, so a play-in slot picked on Sunday survives becoming a team. After the lock the page
+  scores it live and gives the chance from there; it can still be entered late (`enter=1`).
+  Personal: never in commits or Actions logs, as with survivor picks.
+- `fixtures/bracket-*-2026.json` are real public payloads, for tests and for working on the
+  page with no database.
 
 ---
 
