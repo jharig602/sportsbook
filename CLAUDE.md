@@ -181,6 +181,18 @@ shopping recovers roughly the vig and has not been shown to beat it. Being picki
 unproven, not disproven: picks predicted at 5% or more returned +6.8% +/- 16 on 241. At that
 rate no season settles it, so do not present a top band, or a best cell, as a way to win.
 
+**Did the picks beat the closing price? No** (`scripts/closing-value.ts`, workflow
+`closing-value`, 2026-12-24; rules fixed before the first run). 2,573 separate live results,
+valued at the other books' last prices before kickoff with the juice counted, were worth
+**-0.5% +/- 0.3**, against +1.8% claimed. The method checks out: every priced line came out
+-4.4% and really returned -4.3%. Part of the claim was never there: `shopSide` calls the
+consensus line a coin flip whatever it costs, and counting the juice cuts +1.8% to +1.1% at
+the moment of the pick. The rest was gone by kickoff. No band or cell clears zero after
+allowing for how many were looked at (5%+ picks +0.1 +/- 2.4; college moneylines
++0.7 +/- 0.8, and Kalshi's close put all moneylines at -0.6 +/- 1.0). This is a real answer,
+not "luck": shopping saves about four points against blind betting and does not beat the
+market. 1,087 of 4,844 picks had no later price from three books and are not covered.
+
 Only shopping has a **calibration** table, because only it states a probability. A band
 is judged against *its own claim*, not break-even: predicting 42% and delivering 42% is
 honest and still a losing bet. A Brier score sits alongside, because a rule that says
