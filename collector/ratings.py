@@ -135,6 +135,8 @@ class Game:
     home: str
     away: str
     margin: float
+    #: Played at neither team's place, so home field explains none of the margin.
+    neutral: bool = False
 
 
 @dataclass
@@ -215,7 +217,7 @@ def fit_ratings(
     home_base = team_count
     n = team_count + (team_count if per_team else 1)
 
-    rows: list[tuple[int, int, float, float]] = []
+    rows: list[tuple[int, int, float, float, float]] = []
     for game in games:
         margin = game.margin
         if cap is not None:
@@ -227,16 +229,17 @@ def fit_ratings(
             # caller is responsible for not passing one, and an exponent above 1 here
             # would silently let a leak weigh more than the honest data.
             weight = 0.5 ** (max(0.0, age) / half_life)
-        rows.append((index[game.home], index[game.away], margin, weight))
+        rows.append((index[game.home], index[game.away], margin, weight,
+                     0.0 if game.neutral else 1.0))
 
     def multiply(vector: list[float]) -> list[float]:
         out = [0.0] * n
-        for home_i, away_i, _, weight in rows:
+        for home_i, away_i, _, weight, at_home in rows:
             home_term = home_base + home_i if per_team else hfa
-            scaled = weight * (vector[home_i] - vector[away_i] + vector[home_term])
+            scaled = weight * (vector[home_i] - vector[away_i] + at_home * vector[home_term])
             out[home_i] += scaled
             out[away_i] -= scaled
-            out[home_term] += scaled
+            out[home_term] += at_home * scaled
         # The ridge penalises ratings only. Penalising home-field advantage would pull a
         # quantity we actually want measured toward zero for no reason.
         for i in range(team_count):
@@ -244,10 +247,10 @@ def fit_ratings(
         return out
 
     target = [0.0] * n
-    for home_i, away_i, margin, weight in rows:
+    for home_i, away_i, margin, weight, at_home in rows:
         target[home_i] += weight * margin
         target[away_i] -= weight * margin
-        target[home_base + home_i if per_team else hfa] += weight * margin
+        target[home_base + home_i if per_team else hfa] += at_home * weight * margin
 
     solution = [0.0] * n
     residual = list(target)
@@ -281,8 +284,8 @@ def fit_ratings(
 
     # Home games behind each team's own number, for the shrinkage.
     played: dict[int, float] = {}
-    for home_i, _, _, weight in rows:
-        played[home_i] = played.get(home_i, 0.0) + weight
+    for home_i, _, _, weight, at_home in rows:
+        played[home_i] = played.get(home_i, 0.0) + weight * at_home
     total = sum(played.values())
     if total <= 0:
         return None

@@ -287,6 +287,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: gh workflow run kickoff-watch.yml --ref main
 
+      # The bracket pools (collector/brackets.py): does nothing out of season, and in it
+      # costs ESPN six requests plus one refit of the ratings a day until the bracket
+      # locks. brackets.yml covers March, when there is no football to run this for.
+      - name: Tournament brackets
+        continue-on-error: true
+        run: |
+          python collector/brackets.py --postgres || {
+            code=$?
+            [ $code -eq 3 ] && echo 'no tournament in season' || exit $code
+          }
+
       # Survivor reminder, Saturday evening and Sunday morning Central.
       #
       # Sent on a schedule rather than on a change, unlike every other alert here,

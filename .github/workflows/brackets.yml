@@ -1,0 +1,57 @@
+name: brackets
+
+# The bracket, the public's picks and the team ratings for the bracket pools.
+#
+# `collect` runs the same step, which is enough for the college playoff: it falls in
+# football season. March does not, so this asks for runs of its own from the day before
+# Selection Sunday can be until the final. GitHub drops many of them and delivers the rest
+# at arbitrary minutes; there are four days between the bracket and its lock, and nothing
+# here has to land on one.
+#
+# Run it by hand with a tournament and a season to load a past one for practice.
+
+on:
+  schedule:
+    - cron: "23 */3 10-31 3 *"
+    - cron: "23 */3 1-10 4 *"
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "Tournament (blank: whichever is in season)"
+        type: choice
+        options: ["", ncaab, cfp]
+        default: ""
+      season:
+        description: "Year (March Madness: the year it is played; playoff: the season's year)"
+        default: ""
+
+concurrency:
+  group: collect        # one writer at a time, same as the collector
+  cancel-in-progress: false
+
+jobs:
+  brackets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Fetch the bracket
+        env:
+          KIND: ${{ inputs.kind }}
+          SEASON: ${{ inputs.season }}
+        run: |
+          args=(--postgres)
+          [ -n "$KIND" ] && args+=(--kind "$KIND")
+          [ -n "$SEASON" ] && args+=(--season "$SEASON")
+          python collector/brackets.py "${args[@]}" || {
+            code=$?
+            [ $code -eq 3 ] && echo 'no tournament in season' || exit $code
+          }

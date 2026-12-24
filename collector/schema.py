@@ -11,7 +11,7 @@ run the same statements.
 """
 from __future__ import annotations
 
-ANALYTICS_SCHEMA_VERSION = 28
+ANALYTICS_SCHEMA_VERSION = 29
 
 ANALYTICS_DDL = """
 CREATE TABLE IF NOT EXISTS analytics_meta (version INTEGER PRIMARY KEY);
@@ -793,6 +793,21 @@ CREATE TABLE IF NOT EXISTS mcp_calls (
 );
 
 CREATE INDEX IF NOT EXISTS mcp_calls_token ON mcp_calls (token_hash, called_at);
+
+CREATE TABLE IF NOT EXISTS brackets (
+    -- One tournament: the bracket, what the public picked, and the team ratings (v29).
+    --
+    -- One row, replaced each time, rather than an append-only history. The public's picks
+    -- settle in the days before the lock and nothing here is ever graded against how they
+    -- looked on the Tuesday. `model_json` keeps the whole fit so it is not refitted (a
+    -- season of scoreboards) on every run.
+    kind VARCHAR NOT NULL,
+    season INTEGER NOT NULL,
+    observed_at TIMESTAMPTZ NOT NULL,
+    payload_json VARCHAR NOT NULL,
+    model_json VARCHAR NOT NULL,
+    PRIMARY KEY (kind, season)
+);
 
 """
 
