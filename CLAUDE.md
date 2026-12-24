@@ -693,6 +693,31 @@ final), so those picks are not "teams not playing"; and a rival with no pick yet
 put on a Thursday-Saturday game within 12 hours of kickoff (`closedToUnpicked`) -- the
 owner's read: anyone unpicked by then is a Sunday picker.
 
+**A pick already in for the week** (`StoredPool.pick` = `{week, team, counted?}`,
+2026-12-24). `used` cannot say when a team was spent, so once the sheet held the owner's
+week-16 pick the planner read it as history and recommended a second team for the same
+week, with odds for a pick nobody was making. Now:
+- The team stays in `used` and `pick` tags it with its week. A tag for any other week is
+  ignored, so it goes stale by itself. `parsePools` drops it if the team is un-spent.
+- `submittedPick` resolves it against the week being planned, and the plan is built on it.
+  Other entries are kept off it whatever the planning order. Alternatives are still ranked
+  until kickoff ("if you can still change it"), and a what-if pin may replace it until then.
+- Once its game starts it comes from `week0.locked`: pregame odds, then 1 or 0 (a tie is a
+  loss). A line taken down leaves it standing as a coin flip, said so (`priced: false`).
+- **`counted`** marks a pick whose game was final when the losses were counted, on your own
+  entry and on each `rivals` group. Its result is in `myLosses`/`losses` already, so the
+  week costs nothing more. Without it a Thursday loss read off a Saturday sheet cost two
+  lives, for rivals too.
+- Written by `update_survivor_sheet` and by "I picked X" / "I picked someone else" on the
+  Survivor page. "Add a team you picked in an earlier week" only marks it used.
+- `rivals[].used` must stay in WEEK order: `rival-habits.ts` reads the nth team as the nth
+  week's pick. `entryUpdate` sorted it A to Z until 2026-12-24, scrambling every habit.
+
+**The planner has one loader** outside the page, `survivorPlans` (`survivor-plans.ts`), used
+by `get_survivor` and the weekend reminder. The reminder built its own without the season's
+opener, so every week was week 1: it ignored the sheets as being from a later week, and
+`survivorSent(1, ...)` was already true, so nothing went out after its first weekend.
+
 **National shares were filed a week early until 2026-10-08.** Week numbers counted 7-day
 blocks from the opener's Thursday kickoff, so Tuesday-Thursday said "last week" while
 survivorgrid showed the new slate: every stored week held the NEXT week's picks. Now both
@@ -917,8 +942,8 @@ his Ma's `who: "ma"`.
 - Losses come from `game_results` by NFL week (`nflWeek` from the opener), and a tie counts
   as a loss (the pool's rule). Picks on games not final yet count as no loss. A row's stated
   `losses`, when the sheet gives them, wins.
-- From that it writes each named entry's `field`, `myLosses`, `used`, `entered`, `size` and
-  `rivals` (everyone alive but itself, grouped).
+- From that it writes each named entry's `field`, `myLosses`, `used`, `pick` (this week's,
+  when the sheet has it), `entered`, `size` and `rivals` (everyone alive but itself, grouped).
 - `crowd` is `CROWD_PRIOR` (20/44 from the old pools) plus the pool's own weekly top/picks.
 - Every stored named entry must be marked by exactly one row, or nothing is written.
 - It uses the same `dissent:log` scope and preview/confirm flow as the bet tools, and the

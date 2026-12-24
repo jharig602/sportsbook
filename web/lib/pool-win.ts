@@ -1,5 +1,5 @@
 import { blocShare, lastStandingWin, prepareField, type PreparedField } from "./last-standing";
-import { fieldState } from "./pools";
+import { fieldState, type SubmittedTeam } from "./pools";
 import { aliveCurve } from "./pool-odds";
 import {
   buildPlan,
@@ -466,6 +466,57 @@ function bestSeparationPenalty(
 export interface WeekZero {
   locked?: Map<string, Candidate>;
   closedToUnpicked?: Set<string>;
+  /** Teams in `locked` whose game is over. */
+  final?: Set<string>;
+}
+
+/** An entry's own pick for the week being planned, already in. See `StoredPool.pick`. */
+export interface SubmittedPick {
+  week: number;
+  team: string;
+  /** The game it is on, at its real odds (1 or 0 once final). */
+  candidate: Candidate;
+  /** Kicked off, so it cannot be changed. */
+  locked: boolean;
+  /** How it finished, once it has. */
+  result: "won" | "lost" | null;
+  /** Its result is already in the entry's losses, so it costs nothing more. */
+  counted: boolean;
+  /** False when no line is up for it right now; scored as a coin flip, and said so. */
+  priced: boolean;
+}
+
+/**
+ * The pick this entry has in for the week being planned, or null when it has none.
+ *
+ * Never null merely because the odds went missing: a line pulled on injury news would
+ * otherwise put the planner back to recommending a second team for a week already picked.
+ */
+export function submittedPick(
+  pool: { pick?: SubmittedTeam },
+  opener: Week | undefined,
+  week0: WeekZero = {},
+): SubmittedPick | null {
+  const pick = pool.pick;
+  if (!pick || !opener || pick.week !== opener.week) return null;
+  const open = opener.candidates.find((c) => c.team === pick.team);
+  const started = open ? undefined : week0.locked?.get(pick.team);
+  const candidate = open ?? started ?? {
+    team: pick.team, opponent: "", home: true, winProbability: 0.5, spread: 0,
+    commenceTime: opener.startsAt, eventId: `submitted:${pick.team}`,
+  };
+  const final = started !== undefined && (week0.final?.has(pick.team) ?? false);
+  const won = candidate.winProbability === 1;
+  return {
+    week: pick.week,
+    team: pick.team,
+    // A tie is carried as a half elsewhere; in a survivor pool it is a loss.
+    candidate: final && !won ? { ...candidate, winProbability: 0 } : candidate,
+    locked: started !== undefined,
+    result: final ? (won ? "won" : "lost") : null,
+    counted: pick.counted === true,
+    priced: open !== undefined || started !== undefined,
+  };
 }
 
 /** Live rivals who share one history on the pool's sheet. Counts only, never names. */
@@ -478,6 +529,22 @@ export interface RivalGroup {
   n: number;
   /** Losses they have taken, when the sheet says. */
   losses?: number;
+  /** `pick` is final and its result already in `losses`. */
+  counted?: boolean;
+}
+
+/**
+ * The game a rival's known pick rides on. One already counted in their losses is carried as
+ * a sure thing on a game of its own: they are through this week, whatever the score was.
+ */
+export function rivalPick(
+  group: { pick?: string | null; counted?: boolean },
+  candidates: Candidate[],
+  week0: WeekZero = {},
+): Candidate | null {
+  if (!group.pick) return null;
+  const on = candidates.find((c) => c.team === group.pick) ?? week0.locked?.get(group.pick) ?? null;
+  return on && group.counted ? { ...on, winProbability: 1, eventId: `${on.eventId}:counted:${on.team}` } : on;
 }
 
 /** The pool's sheet as the planner reads it, tagged with the week it was read for. */
@@ -533,7 +600,6 @@ export function fieldFromRivals(
   const opener = planning[0];
   const live = sheet.week === opener.week;
   const scheduled = new Set(planning.flatMap((w) => w.candidates.map((c) => c.team)));
-  const onOpener = new Map(opener.candidates.map((c) => [c.team, c]));
 
   let unknownUsed = 0;
   let known = 0;
@@ -552,7 +618,7 @@ export function fieldFromRivals(
       if (g.pick && live) {
         // A pick on a game already under way is locked to it: still this week's bloc,
         // riding that game, not a pick for "a team not playing".
-        pick = onOpener.get(g.pick) ?? week0.locked?.get(g.pick) ?? null;
+        pick = rivalPick(g, opener.candidates, week0);
         if (pick) known += g.n;
         else unmatched += g.n;
       } else if (g.pick && scheduled.has(g.pick)) {
@@ -670,6 +736,12 @@ export function rankByPoolWin(
     rivals?: RivalPicks;
     /** This week mid-week: locked games and teams closed to unpicked rivals. */
     week0?: WeekZero;
+    /**
+     * This entry's pick for the opening week, already in. `used` must not hold its team,
+     * and `pinned` should name it. Still ranked against the alternatives while its game is
+     * ahead; once it has kicked off there is nothing to rank, so it stands alone.
+     */
+    submitted?: SubmittedPick | null;
   },
 ): PoolWinRanking[] {
   const { lossesAllowed, poolSize, crowding } = options;
@@ -714,9 +786,22 @@ export function rankByPoolWin(
     if (team) crowdByWeek.set(w.week, team);
   });
 
-  const opener = planning[0];
+  // Your own slate, which differs from the field's only when your pick is on a game that
+  // has left the schedule. The field above is built from the full one either way.
+  const submitted = options.submitted ?? null;
+  const settled = submitted?.counted ?? false;
+  const own = submitted && (submitted.locked || !submitted.priced || settled)
+    ? [
+        {
+          ...planning[0],
+          candidates: [settled ? { ...submitted.candidate, winProbability: 1 } : submitted.candidate],
+        },
+        ...planning.slice(1),
+      ]
+    : planning;
+  const opener = own[0];
   const thisWeek = opener.candidates.filter((c) => !used.has(c.team) && !reserved.has(c.team));
-  const rest = planning.slice(1);
+  const rest = own.slice(1);
 
   // The shortlist, plus whatever the opening week is pinned to. Without that second
   // part, pinning a team outside the top few would silently score nothing at all.
@@ -732,7 +817,7 @@ export function rankByPoolWin(
   // the pool and the crowd, not of which team you happen to open with, and sweeping it
   // for every candidate multiplies the cost of the page by the length of the sweep.
   const lambda = bestSeparationPenalty(
-    planning,
+    own,
     crowdPicks,
     prepared,
     { used, lossesAllowed, poolSize, pinned, myLosses, reservedByWeek },
@@ -764,7 +849,9 @@ export function rankByPoolWin(
       ...tail.picks,
     ];
 
-    const teams = picks.map((p) => p.pick?.team ?? null);
+    // A result already in your losses is nobody's shared fate any more, so it is scored on
+    // its own rather than following a bloc on that team.
+    const teams = picks.map((p, i) => (i === 0 && settled ? null : p.pick?.team ?? null));
     const mine = picks.map((p) => p.pick?.winProbability ?? 1);
     const shared = teams.map((team, i) => team !== null && team === (crowdPicks[i]?.team ?? null));
 
@@ -915,12 +1002,19 @@ export interface PoolWinPlan {
   crowding: number;
   /** What the pool's sheet said about the field, or null when it has none. */
   rivals: RivalSummary | null;
+  /**
+   * The pick already in for this week, when the plan is built on it. Null when there is
+   * none, or when a what-if pin has put another team in its place.
+   */
+  submitted: SubmittedPick | null;
 }
 
 export interface PoolEntry {
   /** Display only. Absent means the caller derives it from the size. */
   name?: string;
   used: string[];
+  /** The pick already in for its week. See `StoredPool.pick`. */
+  pick?: SubmittedTeam;
   size?: number;
   lossesAllowed?: number;
   /**
@@ -1017,6 +1111,8 @@ function withCrossover(
   plan: PoolWinPlan,
   options: { crowding: number; crowdingMeasured?: boolean },
 ): PoolWinPlan {
+  // With the pick in there is no call left for the crossover to qualify.
+  if (plan.submitted) return plan;
   const pin = [...(plan.pool.pinned ?? new Map<number, string>()).entries()].find(
     ([week]) => week === plan.plan.picks[0]?.week,
   )?.[1];
@@ -1067,16 +1163,31 @@ function planInOrder(
   const reservedByWeek = new Map<number, Set<string>>();
   const byIndex = new Map<number, PoolWinPlan>();
 
-  const openerWeek = weeks.find((w) => w.candidates.length > 0)?.week;
-  const openerCandidates = weeks.find((w) => w.candidates.length > 0)?.candidates ?? [];
+  const opener = weeks.find((w) => w.candidates.length > 0);
+  const openerWeek = opener?.week;
+  const openerCandidates = opener?.candidates ?? [];
+  // Picks already in are facts, not plans: whatever the order, an entry still choosing is
+  // kept off every team another entry has submitted.
+  const submitted = pools.map((pool) => submittedPick(pool, opener, options.week0));
   const thisWeekTeams = new Set(openerCandidates.map((c) => c.team));
 
   for (const index of order) {
     const pool = pools[index];
+    const mine = submitted[index];
     const reservedThisWeek = new Set(openerWeek === undefined ? [] : reservedByWeek.get(openerWeek) ?? []);
+    submitted.forEach((other, i) => {
+      if (other && i !== index) reservedThisWeek.add(other.team);
+    });
     const used = new Set(pool.used);
     const lossesAllowed = pool.lossesAllowed ?? 0;
-    const pinned = pool.pinned ?? new Map<number, string>();
+    const pinned = new Map(pool.pinned ?? []);
+    if (mine) {
+      // Spent this week, not before it, so it is a choice for this week and gone after.
+      used.delete(mine.team);
+      reservedThisWeek.delete(mine.team);
+      // A what-if pin may still replace it, until its game has started.
+      if (mine.locked || !pinned.has(mine.week)) pinned.set(mine.week, mine.team);
+    }
     // The field as recorded, with you taken out of your own bucket. The pool size the
     // model sees is the rivals still alive plus you -- not entrants who have already
     // gone out, who are nobody's rival any more.
@@ -1086,7 +1197,10 @@ function planInOrder(
     const crowding = poolCrowding(pool, options.crowding, options.crowdingMeasured ?? options.crowding > 0);
     const ranking = rankByPoolWin(weeks, {
       used,
-      reservedByWeek: new Map([...reservedByWeek].map(([w, t]) => [w, new Set(t)])),
+      reservedByWeek: new Map([
+        ...[...reservedByWeek].map(([w, t]) => [w, new Set(t)] as const),
+        ...(openerWeek === undefined ? [] : [[openerWeek, new Set(reservedThisWeek)] as const]),
+      ]),
       lossesAllowed,
       poolSize,
       crowding,
@@ -1096,6 +1210,7 @@ function planInOrder(
       myLosses: state.myLosses,
       rivals: pool.rivals,
       week0: options.week0,
+      submitted: mine,
     });
 
     // A pin on the opening week overrides the ranking: you asked for that team, so the
@@ -1110,6 +1225,7 @@ function planInOrder(
       null;
     // What surviving alone would have chosen, for the page to show the disagreement.
     const safest = [...ranking].sort((a, b) => b.survival - a.survival)[0] ?? null;
+    const standing = mine && top?.candidate.team === mine.team ? mine : null;
     byIndex.set(index, {
       pool,
       ranking,
@@ -1127,11 +1243,13 @@ function planInOrder(
         unplannedWeeks: weeks.length,
       },
       poolWin: top?.poolWin ?? 0,
+      submitted: standing,
       insteadOf:
-        top && safest && safest.candidate.team !== top.candidate.team ? safest.candidate : null,
+        !standing && top && safest && safest.candidate.team !== top.candidate.team ? safest.candidate : null,
       // Only the teams that were actually playable for this entry: a team it had already
       // spent was never available, and naming it would explain the wrong thing.
-      keptOff: [...reservedThisWeek].filter(
+      // Nor for an entry whose pick is in: nothing is being chosen for it to be kept off.
+      keptOff: standing ? [] : [...reservedThisWeek].filter(
         (team) => !used.has(team) && thisWeekTeams.has(team),
       ),
     });

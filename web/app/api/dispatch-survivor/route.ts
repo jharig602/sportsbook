@@ -2,12 +2,9 @@ import { NextResponse } from "next/server";
 
 import { refuseUnlessDispatcher } from "@/lib/dispatch-auth";
 
-import { getData } from "@/lib/data";
 import { listSubscriptions, recordFailure } from "@/lib/push";
-import { currentNflWeek, pickPopularity, seasonGames } from "@/lib/season-db";
-import { getPools, poolLabel, recordSurvivorSent, survivorSent } from "@/lib/settings-db";
-import { buildPoolWinPlans, crowdingFrom } from "@/lib/pool-win";
-import { buildPlan, buildWeeks } from "@/lib/survivor";
+import { poolLabel, recordSurvivorSent, survivorSent } from "@/lib/settings-db";
+import { survivorPlans } from "@/lib/survivor-plans";
 import { windowFor, windowLabel } from "@/lib/survivor-window";
 
 export const dynamic = "force-dynamic";
@@ -46,45 +43,28 @@ export async function POST(request: Request) {
   }
 
   try {
-    const data = getData();
-    const [models, games, pools, subscriptions, popularity] = await Promise.all([
-      data.marginModels(),
-      seasonGames("nfl"),
-      getPools(),
-      listSubscriptions(),
-      currentNflWeek().then(pickPopularity),
-    ]);
-
-    const weeks = buildWeeks(games, models.nfl ?? null);
-    const priced = weeks.filter((w) => w.candidates.length > 0).length;
+    const [{ pools, plans, week }, subscriptions] = await Promise.all([survivorPlans(new Date()), listSubscriptions()]);
 
     // Ranked on P(take the pool), not P(survive). A pool pays the last entrant
-    // standing, so a pick shared with the field cannot separate you from it — and the
-    // field does share picks. With no popularity collected, `crowdingFrom` returns null
-    // and 0 puts this back on plain survival rather than on a guess about the crowd.
-    const crowdTeam = buildPlan(weeks, priced).greedyPicks[0]?.team ?? null;
-    const crowding = crowdingFrom(popularity, crowdTeam) ?? 0;
-    const poolPlans = buildPoolWinPlans(weeks.slice(0, priced), pools, {
-      crowding,
-      popularity,
+    // standing, so a pick shared with the field cannot separate you from it.
+    const picks = plans.map((plan, i) => {
+      const team = plan.plan.picks[0]?.pick?.team ?? null;
+      return {
+        pool: poolLabel(pools[i], i, pools),
+        team,
+        probability: plan.submitted?.candidate.winProbability ?? plan.plan.picks[0]?.pick?.winProbability ?? null,
+        // Carried into the notification so a deliberately contrarian pick does not read
+        // as a mistake. "Philadelphia 69%" next to "Jacksonville 77%" looks like the
+        // planner got worse; "69%, 3% picked" says what it bought.
+        share: plan.ranking.find((r) => r.candidate.team === team)?.share ?? null,
+        contrarian: plan.insteadOf !== null,
+        submitted: plan.submitted !== null,
+        result: plan.submitted?.result ?? null,
+      };
     });
-
-    const picks = poolPlans.map((plan, i) => ({
-      pool: poolLabel(pools[i], i, pools),
-      team: plan.plan.picks[0]?.pick?.team ?? null,
-      probability: plan.plan.picks[0]?.pick?.winProbability ?? null,
-      // Carried into the notification so a deliberately contrarian pick does not read
-      // as a mistake. "Philadelphia 69%" next to "Jacksonville 77%" looks like the
-      // planner got worse; "69%, 3% picked" says what it bought.
-      share: plan.ranking[0]?.share ?? null,
-      contrarian: plan.insteadOf !== null,
-    }));
-    if (picks.every((p) => p.team === null)) {
+    if (week === null || picks.every((p) => p.team === null)) {
       return NextResponse.json({ sent: 0, reason: "no pick available" });
     }
-
-    // The week this slate is, by the same numbering the planner uses.
-    const week = weeks.findIndex((w) => w.candidates.length > 0) + 1;
 
     if (!forced && (await survivorSent(week, window))) {
       return NextResponse.json({ sent: 0, reason: "already sent for this window" });
@@ -96,16 +76,18 @@ export async function POST(request: Request) {
     const body = picks
       .map((p) => {
         if (!p.team) return `${p.pool}: nothing available`;
+        if (p.result) return `${p.pool}: ${p.team} ${p.result}`;
         const odds = p.probability ? `${(p.probability * 100).toFixed(0)}%` : "";
         const share =
           p.contrarian && p.share !== null ? `, ${(p.share * 100).toFixed(0)}% picked` : "";
-        return `${p.pool}: ${p.team}${odds ? ` (${odds}${share})` : ""}`;
+        return `${p.pool}: ${p.team}${odds ? ` (${odds}${share})` : ""}${p.submitted ? ", pick is in" : ""}`;
       })
       .join("  ·  ");
 
     const payload = JSON.stringify({
       title: `Survivor week ${week} — ${windowLabel(window)}`,
-      body: `${body}. Locks 11am Eastern.`,
+      // The deadline is only news to an entry still choosing.
+      body: picks.some((p) => !p.submitted) ? `${body}. Locks 11am Eastern.` : `${body}.`,
       // One card per window, so Sunday's replaces nothing and Saturday's stays read.
       tag: `survivor-${week}-${window}`,
       renotify: true,

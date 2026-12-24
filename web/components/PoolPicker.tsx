@@ -20,11 +20,20 @@ export function PoolPicker({
   pools,
   index,
   suggestion,
+  week = null,
+  submitted = null,
+  thisWeek = [],
   teams = [],
 }: {
   pools: StoredPool[];
   index: number;
   suggestion: string | null;
+  /** The week being picked, so a pick is stored as this week's rather than as history. */
+  week?: number | null;
+  /** The pick already in for it. */
+  submitted?: { team: string; locked: boolean } | null;
+  /** Teams this entry can still take this week. */
+  thisWeek?: string[];
   /**
    * Every team the planner knows, spelled the way the planner spells them.
    *
@@ -58,6 +67,21 @@ export function PoolPicker({
       i === index ? { ...p, used: [...new Set([...p.used, team])] } : p,
     );
     save(next);
+  }
+
+  /**
+   * Record this week's pick. Its team is spent, and tagged with the week so the plan is
+   * built on it instead of offering a second team. Picking again replaces it.
+   */
+  function submit(team: string) {
+    if (week === null) return mark(team);
+    save(
+      pools.map((p, i) => {
+        if (i !== index) return p;
+        const earlier = p.pick?.week === week ? p.used.filter((t) => t !== p.pick?.team) : p.used;
+        return { ...p, used: [...new Set([...earlier, team])], pick: { week, team } };
+      }),
+    );
   }
 
   function setField(key: "size" | "lossesAllowed" | "entered", value: number) {
@@ -129,17 +153,53 @@ export function PoolPicker({
         <span className="text-[11px] text-slate-600">{open ? "hide" : "edit"}</span>
       </button>
 
-      {suggestion ? (
-        <button
-          type="button"
-          onClick={() => mark(suggestion)}
-          disabled={busy || pool.used.includes(suggestion)}
-          className="mt-2 w-full rounded-lg bg-sky-500/15 py-1.5 text-[12px] font-medium text-sky-300 ring-1 ring-inset ring-sky-500/30 disabled:opacity-40"
-        >
-          {pool.used.includes(suggestion)
-            ? `${suggestion} already used`
-            : `I picked ${suggestion} — mark used`}
-        </button>
+      {submitted ? (
+        <p className="mt-2 flex items-baseline justify-between gap-2 text-[12px]">
+          <span className="min-w-0 truncate text-slate-200">
+            Week {week} pick is in: <span className="font-medium">{submitted.team}</span>
+          </span>
+          {submitted.locked ? null : (
+            <button
+              type="button"
+              onClick={() => unmark(submitted.team)}
+              disabled={busy}
+              className="shrink-0 text-[11px] text-slate-500 underline underline-offset-2 disabled:opacity-40"
+            >
+              take it back
+            </button>
+          )}
+        </p>
+      ) : suggestion ? (
+        <>
+          <button
+            type="button"
+            onClick={() => submit(suggestion)}
+            disabled={busy || pool.used.includes(suggestion)}
+            className="mt-2 w-full rounded-lg bg-sky-500/15 py-1.5 text-[12px] font-medium text-sky-300 ring-1 ring-inset ring-sky-500/30 disabled:opacity-40"
+          >
+            {pool.used.includes(suggestion) ? `${suggestion} already used` : `I picked ${suggestion}`}
+          </button>
+          {thisWeek.length > 1 ? (
+            <select
+              value=""
+              disabled={busy}
+              onChange={(e) => {
+                if (e.target.value) submit(e.target.value);
+              }}
+              aria-label="Record a different pick for this week"
+              className="mt-1.5 w-full rounded border border-edge bg-ink px-2 py-1.5 text-[12px] text-slate-300 outline-none focus:border-sky-600 disabled:opacity-50"
+            >
+              <option value="">I picked someone else this week&hellip;</option>
+              {thisWeek
+                .filter((team) => team !== suggestion)
+                .map((team) => (
+                  <option key={team} value={team}>
+                    {team}
+                  </option>
+                ))}
+            </select>
+          ) : null}
+        </>
       ) : null}
 
       {open ? (
@@ -316,10 +376,10 @@ export function PoolPicker({
               onChange={(e) => {
                 if (e.target.value) mark(e.target.value);
               }}
-              aria-label="Add a team you have already picked"
+              aria-label="Add a team you picked in an earlier week"
               className="mt-2 w-full rounded border border-edge bg-ink px-2 py-1.5 text-[12px] text-slate-300 outline-none focus:border-sky-600 disabled:opacity-50"
             >
-              <option value="">Add a team you&rsquo;ve already picked&hellip;</option>
+              <option value="">Add a team you picked in an earlier week&hellip;</option>
               {teams
                 .filter((team) => !pool.used.includes(team))
                 .map((team) => (

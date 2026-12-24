@@ -359,8 +359,9 @@ const handler = createMcpHandler(
       {
         title: "Survivor picks",
         description:
-          "This week's recommended NFL survivor pick for each tracked entry (the user's and his mom's, in one pool): win probability, share of the field, " +
-          "teams used, lives left, survival odds this week, over four weeks and for the season, and the chance of taking the pool. Use for survivor questions.",
+          "This week's NFL survivor pick for each tracked entry (the user's and his mom's, in one pool): the one already submitted when pick_status says so, otherwise the one recommended. " +
+          "With win probability, teams used, lives left, survival odds this week, over four weeks and for the season, and the chance of taking the pool. " +
+          "Never present a recommendation as extra to a submitted pick: an entry makes one pick a week. Use for survivor questions.",
         inputSchema: z.object({
           pool: z.string().optional().describe('An entry name, e.g. "Me" or "Ma". Omit for all.'),
         }),

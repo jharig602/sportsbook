@@ -14,6 +14,16 @@
  * one person, it changes once a week, and a table would buy nothing but a migration.
  * Validated on read, because it is data that came back from a browser.
  */
+export interface SubmittedTeam {
+  week: number;
+  team: string;
+  /**
+   * True when the game was final when the losses were counted, so its result is already in
+   * `myLosses`. Without it a Thursday loss read off a Saturday sheet would cost two lives.
+   */
+  counted?: boolean;
+}
+
 export interface StoredPool {
   /**
    * A name you typed, if you typed one. Absent means the label is derived from the
@@ -23,6 +33,16 @@ export interface StoredPool {
    */
   name?: string;
   used: string[];
+  /**
+   * The pick already submitted for `week`. Its team is in `used` as well.
+   *
+   * `used` alone cannot say WHEN a team was spent, so a pick recorded for the week being
+   * planned read as history and the planner offered a second team for the same week, with
+   * odds for a pick nobody was making (owner, 2026-12-24).
+   * Tagged with its week, so it goes stale by itself: once the week turns it is ignored
+   * and the team is simply spent.
+   */
+  pick?: SubmittedTeam;
   /**
    * Entrants STILL ALIVE, including you. Decides what surviving is worth.
    *
@@ -78,7 +98,7 @@ export interface StoredPool {
    * Tagged with the week so a sheet read last week still counts as history but its
    * picks are never mistaken for this week's.
    */
-  rivals?: { week: number; groups: Array<{ used: string[]; pick?: string; n: number; /** Losses taken, when the sheet says. */ losses?: number }> };
+  rivals?: { week: number; groups: Array<{ used: string[]; pick?: string; n: number; /** Losses taken, when the sheet says. */ losses?: number; /** `pick` is final and already in `losses`. */ counted?: boolean }> };
   /** Losses your own entry has taken. Absent means none. */
   myLosses?: number;
 }
@@ -201,6 +221,13 @@ export function parsePools(raw: string | null | undefined): StoredPool[] {
         used: Array.isArray(p.used)
           ? [...new Set<string>(p.used.map((t: unknown) => String(t).slice(0, 60)))].slice(0, 25)
           : ([] as string[]),
+        // Only while its team is still marked used: un-spending the team withdraws the pick.
+        ...(() => {
+          const week = Math.floor(Number(p.pick?.week));
+          const team = typeof p.pick?.team === "string" ? p.pick.team.trim() : "";
+          if (!(week >= 1 && week <= 30) || !team || !Array.isArray(p.used) || !p.used.includes(team)) return {};
+          return { pick: { week, team, ...(p.pick.counted === true ? { counted: true } : {}) } };
+        })(),
         size: Math.min(100000, Math.max(1, Number(p.size) || 1)),
         lossesAllowed: Math.min(5, Math.max(0, Number(p.lossesAllowed) || 0)),
         ...(Array.isArray(p.field) && p.field.some((n: unknown) => Number(n) > 0)
@@ -236,7 +263,7 @@ export function parsePools(raw: string | null | undefined): StoredPool[] {
           if (!(week >= 1 && week <= 30) || !Array.isArray(raw)) return {};
           const name = (t: unknown) =>
             typeof t === "string" && t.trim() && t.length <= 60 ? t.trim() : null;
-          const groups: Array<{ used: string[]; pick?: string; n: number; losses?: number }> = [];
+          const groups: Array<{ used: string[]; pick?: string; n: number; losses?: number; counted?: boolean }> = [];
           for (const g of raw.slice(0, 500)) {
             const n = Math.floor(Number(g?.n));
             if (!(n > 0 && n <= 100000)) continue;
@@ -245,7 +272,7 @@ export function parsePools(raw: string | null | undefined): StoredPool[] {
               : [];
             const pick = name(g.pick);
             const losses = Math.floor(Number(g.losses));
-            groups.push({ used, ...(pick ? { pick } : {}), n, ...(losses >= 0 && losses <= 5 ? { losses } : {}) });
+            groups.push({ used, ...(pick ? { pick } : {}), n, ...(losses >= 0 && losses <= 5 ? { losses } : {}), ...(pick && g.counted === true ? { counted: true } : {}) });
           }
           return groups.length ? { rivals: { week, groups } } : {};
         })(),

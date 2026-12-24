@@ -42,17 +42,16 @@ import {
 } from "./mcp-format";
 import { HOUSE } from "./owner";
 import { fieldState, poolLabel } from "./pools";
-import { buildPoolWinPlans, crowdingFrom } from "./pool-win";
 import { deVig, impliedProbability, lineProbability, type MarginModel } from "./probability";
 import { listPromos, listUses, recordUse } from "./promos-db";
 import type { SheetDeps, WriteDeps } from "./mcp-write";
 import { legLabel } from "./result-push";
-import { currentNflWeek, nflWeek, pickPopularity, seasonGames, seasonOpener } from "./season-db";
+import { nflWeek, seasonOpener } from "./season-db";
 import { activeBets, recordResult, type Bet, type GradedRow } from "./settle";
 import { getFavourites, getPools, getTax, setPools } from "./settings-db";
 import { shopAll } from "./shop";
-import { buildPlan } from "./survivor";
-import { entryOdds, openWeeks, weekZero } from "./survivor-view";
+import { survivorPlans, type SurvivorPlans } from "./survivor-plans";
+import { entryOdds } from "./survivor-view";
 import { boostNeeded, bonusValue, DEFAULT_TAX, type TaxSetting } from "./tax";
 import type { Game, Market, Promo, Side } from "./types";
 
@@ -835,34 +834,12 @@ export async function getPromos(_input: Record<string, never>, now = new Date())
 /* ------------------------------------------------------------------ 8. get_survivor */
 
 export async function getSurvivor(input: { pool?: string }, now = new Date()): Promise<ToolAnswer> {
-  const data = getData();
-  if (data.backend !== "postgres") throw new ToolInputError("Survivor needs the database.");
-  const [models, games, board, opener, pools, results] = await Promise.all([
-    data.marginModels(),
-    seasonGames("nfl"),
-    data.games(),
-    seasonOpener("nfl"),
-    getPools(),
-    data.results().catch(() => []),
-  ]);
-  const nflWeek = await currentNflWeek();
-  const popularity = await pickPopularity(nflWeek).catch(() => ({}));
+  if (getData().backend !== "postgres") throw new ToolInputError("Survivor needs the database.");
+  return survivorAnswer(await survivorPlans(now), input);
+}
 
-  const weeks = openWeeks(games, models.nfl ?? null, opener, now);
-  const priced = weeks.filter((w) => w.candidates.length > 0).length;
-  const horizonWeeks = weeks.slice(0, priced);
-  const crowdTeam = buildPlan(horizonWeeks, priced).greedyPicks[0]?.team ?? null;
-  const measured = crowdingFrom(popularity, crowdTeam);
-  const finals = new Map(results.map((r) => [r.event_id, r]));
-  const openerCandidates = horizonWeeks.find((w) => w.candidates.length > 0)?.candidates ?? [];
-  const week0 = weekZero(board, finals, models.nfl ?? null, openerCandidates, now.getTime());
-  const plans = buildPoolWinPlans(horizonWeeks, pools, {
-    crowding: measured ?? 0,
-    popularity,
-    crowdingMeasured: measured !== null,
-    week0,
-  });
-
+/** The planner's answer in words and numbers. Split from the loading so it can be tested. */
+export function survivorAnswer({ pools, plans, crowdingMeasured }: SurvivorPlans, input: { pool?: string } = {}): ToolAnswer {
   const want = input.pool?.trim().toLowerCase();
   const entries = plans
     .map((plan, i) => ({ plan, i, name: poolLabel(pools[i], i, pools) }))
@@ -877,14 +854,29 @@ export async function getSurvivor(input: { pool?: string }, now = new Date()): P
     const { odds } = entryOdds({ pool: plan.pool, plan: plan.plan });
     const first = plan.plan.picks[0];
     const pick = first?.pick ?? null;
+    const mine = plan.submitted;
+    const chosen = plan.ranking.find((r) => r.candidate.team === pick?.team) ?? null;
     const at = (k: number) => (odds.alive.length ? round(odds.alive[Math.min(k, odds.alive.length) - 1], 4) : null);
     return {
       entry: name,
       week: first?.week ?? null,
-      pick: pick ? { team: pick.team, opponent: pick.opponent, home: pick.home, win_prob: round(pick.winProbability, 4), kickoff: pick.commenceTime } : null,
-      picked_by_pct: round((plan.ranking[0]?.share ?? null) === null ? null : (plan.ranking[0].share as number) * 100, 1),
+      // Whether `pick` is the one already in, or the one recommended. The two were
+      // indistinguishable until 2026-12-24, and a second team was recommended on top.
+      pick_status: !mine ? "recommended" : mine.result ? `submitted, ${mine.result}` : mine.locked ? "submitted, game under way" : "submitted",
+      pick: pick
+        ? {
+            team: pick.team,
+            opponent: pick.opponent || null,
+            home: pick.opponent ? pick.home : null,
+            // The game's own odds, not the certainty a counted result is scored with.
+            win_prob: mine && !mine.priced ? null : round(mine?.candidate.winProbability ?? pick.winProbability, 4),
+            kickoff: pick.opponent ? pick.commenceTime : null,
+          }
+        : null,
+      picked_by_pct: chosen?.share == null ? null : round(chosen.share * 100, 1),
       contrarian_instead_of: plan.insteadOf ? { team: plan.insteadOf.team, win_prob: round(plan.insteadOf.winProbability, 4) } : null,
-      alternatives: plan.ranking.slice(1, 4).map((r) => ({
+      pool_win: round(plan.poolWin, 4),
+      alternatives: plan.ranking.filter((r) => r !== chosen).slice(0, 3).map((r) => ({
         team: r.candidate.team,
         win_prob: round(r.candidate.winProbability, 4),
         picked_by_pct: r.share === null ? null : round(r.share * 100, 1),
@@ -898,22 +890,39 @@ export async function getSurvivor(input: { pool?: string }, now = new Date()): P
       survive_this_week: at(1),
       survive_4_weeks: at(4),
       survive_season: round(odds.survival, 4),
-      pool_win: round(plan.poolWin, 4),
       likely_end_week: odds.likelyEndWeek,
       plan: plan.plan.picks.slice(0, 6).map((p) => ({ week: p.week, team: p.pick?.team ?? null, win_prob: round(p.pick?.winProbability, 3) })),
     };
   });
 
   const summary = out
-    .map((e) =>
-      e.pick
-        ? `${e.entry}: week ${e.week} ${e.pick.team} over ${e.pick.opponent} (${pct(e.pick.win_prob ?? 0)} to win` +
-          (e.picked_by_pct !== null ? `, ${e.picked_by_pct}% of the field on them` : "") +
-          `). ${e.lives_left} spare li${e.lives_left === 1 ? "fe" : "ves"}, ${pct(e.survive_season ?? 0)} to survive the season, ${pct(e.pool_win ?? 0)} to take the pool.`
-        : `${e.entry}: no pick available.`,
-    )
+    .map((e) => {
+      if (!e.pick) return `${e.entry}: no pick available.`;
+      const versus = e.pick.opponent ? ` over ${e.pick.opponent}` : "";
+      const odds = e.pick.win_prob === null ? "no line up right now, counted as a coin flip" : `${pct(e.pick.win_prob)} to win`;
+      const share = e.picked_by_pct !== null ? `, ${e.picked_by_pct}% of the national field on them` : "";
+      const lead =
+        e.pick_status === "recommended"
+          ? `week ${e.week} ${e.pick.team}${versus} (${odds}${share}).`
+          : e.pick_status === "submitted"
+            ? `week ${e.week} pick is in, ${e.pick.team}${versus} (${odds}).`
+            : e.pick_status === "submitted, game under way"
+              ? `week ${e.week} pick is in, ${e.pick.team}${versus}, game under way (${pct(e.pick.win_prob ?? 0)} before kickoff).`
+              : `week ${e.week} pick ${e.pick.team} ${e.pick_status.split(", ")[1]}.`;
+      // Only while it could still matter, and only when it is a real difference.
+      const better = e.pick_status === "submitted" ? e.alternatives.find((a) => (a.pool_win ?? 0) > (e.pool_win ?? 0) + 0.001) : undefined;
+      return (
+        `${e.entry}: ${lead} ${e.lives_left} spare li${e.lives_left === 1 ? "fe" : "ves"}, ${pct(e.survive_season ?? 0)} to survive the season, ` +
+        `${pct(e.pool_win ?? 0)} to take the pool.` +
+        (better ? ` The planner rates ${better.team} higher (${pct(better.pool_win ?? 0)} to take the pool), if the pick can still be changed.` : "")
+      );
+    })
     .join(" ");
-  return { summary: `${summary} Picks lock Sunday 11am ET.`, data: { entries: out, crowding_measured: measured !== null } };
+  const choosing = out.some((e) => e.pick_status === "recommended");
+  return {
+    summary: choosing ? `${summary} Picks lock Sunday 11am ET.` : summary,
+    data: { entries: out, crowding_measured: crowdingMeasured },
+  };
 }
 
 /** Sides, for the zod schemas in the route. */

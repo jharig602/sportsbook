@@ -22,7 +22,7 @@ import { formatKickoff } from "@/lib/format";
 import { parsePins, pinKey } from "@/lib/pins";
 import { poolOdds } from "@/lib/pool-odds";
 import { currentNflWeek, pickPopularity, seasonGames, seasonOpener } from "@/lib/season-db";
-import { buildPoolWinPlans, crowdingFrom, poolWinStability } from "@/lib/pool-win";
+import { buildPoolWinPlans, crowdingFrom, poolWinStability, submittedPick, type SubmittedPick } from "@/lib/pool-win";
 import { entryFor, parseUsed } from "@/lib/check-entry";
 import { fieldOdds } from "@/lib/field-odds";
 import { buildPlan, type Candidate, type Pick } from "@/lib/survivor";
@@ -49,6 +49,7 @@ function WeekRow({
   options,
   pool,
   pinned,
+  submitted,
 }: {
   entry: Pick;
   pool: number;
@@ -57,43 +58,51 @@ function WeekRow({
   /** Teams playable this week that this entry has not already spent. */
   options: Array<{ team: string; winProbability: number }>;
   pinned: boolean;
+  /** Set when this row is the pick already in, rather than one being suggested. */
+  submitted: SubmittedPick | null;
 }) {
   const { pick, greedy, sacrifice } = entry;
   if (!pick) return null;
+  // Under way or over: nothing left to try, pin or bet.
+  const locked = submitted?.locked ?? false;
 
   return (
     <Card className={`px-3 py-2.5 ${first ? "ring-1 ring-inset ring-sky-500/40" : ""}`}>
       <div className="flex items-start gap-2.5">
         <div className="tabular flex h-11 w-16 shrink-0 flex-col items-center justify-center rounded-lg bg-slate-800/60 text-[13px] font-semibold text-slate-200">
-          {percent(pick.winProbability)}
-          <span className="text-[9px] font-normal opacity-70">to win</span>
+          {submitted?.result ?? (submitted && !submitted.priced ? "—" : percent(pick.winProbability))}
+          <span className="text-[9px] font-normal opacity-70">
+            {submitted?.result ? "final" : submitted && !submitted.priced ? "no line" : locked ? "at kickoff" : "to win"}
+          </span>
         </div>
 
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-[14px] font-medium text-slate-100">
             <span className="min-w-0 truncate">{pick.team}</span>
-            {first ? <Pill>this week</Pill> : null}
+            {first ? <Pill>{submitted ? "your pick is in" : "this week"}</Pill> : null}
           </p>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500">{line(pick)}</p>
+          {pick.opponent ? <p className="mt-0.5 truncate text-[11px] text-slate-500">{locked ? `${pick.home ? "vs" : "at"} ${pick.opponent}` : line(pick)}</p> : null}
           <div className="tabular mt-1 flex flex-wrap items-center gap-x-2.5 text-[10px] text-slate-600">
             <span>week {entry.week}</span>
-            <span>{formatKickoff(pick.commenceTime)}</span>
-            {sacrifice > 0.005 && greedy ? (
+            {pick.opponent ? <span>{formatKickoff(pick.commenceTime)}</span> : null}
+            {!submitted && sacrifice > 0.005 && greedy ? (
               <span className="text-amber-400/80">
                 saving {greedy.team} ({percent(sacrifice)} given up)
               </span>
             ) : null}
           </div>
 
-          <PinPicker
-            week={entry.week}
-            pool={pool}
-            options={options}
-            current={pick.team}
-            pinned={pinned}
-          />
+          {locked ? null : (
+            <PinPicker
+              week={entry.week}
+              pool={pool}
+              options={options}
+              current={pick.team}
+              pinned={pinned}
+            />
+          )}
 
-          {bettable?.eventId && bettable.price !== null && bettable.book ? (
+          {locked ? null : bettable?.eventId && bettable.price !== null && bettable.book ? (
             <LogPickButton
               eventId={bettable.eventId}
               league={bettable.league ?? "nfl"}
@@ -206,13 +215,27 @@ export default async function SurvivorPage({
   // Every pool's pins, each validated against that pool's own spent teams. They are
   // planned together because entries are kept off each other's team this week: a pin on
   // one decides what the other can take. See `pinKey`.
+  //
+  // This week mid-week (pool-win.ts WeekZero). Games already under way are dropped from
+  // the schedule, but picks on them still stand, so they are kept as locked games -- at
+  // their pregame chance, or the result once final. And a rival with no pick yet cannot
+  // take a Thursday-to-Saturday game twelve hours or less from kickoff.
+  const finals = new Map((await data.results().catch(() => [])).map((r) => [r.event_id, r]));
+  const openingWeek = horizonWeeks.find((w) => w.candidates.length > 0);
+  const week0 = weekZero(board, finals, models.nfl ?? null, openingWeek?.candidates ?? [], now.getTime());
+  // The pick each entry already has in for this week. Its team is marked used, but it is
+  // this week's choice rather than an earlier one's, so it can still be compared here.
+  const inAlready = pools.map((pool) => submittedPick(pool, openingWeek, week0));
   const pinsByPool = pools.map((pool, i) => {
     const spent = new Set(pool.used ?? []);
+    const mine = inAlready[i];
     const valid = new Map<number, string>();
     const unavailable: Array<{ week: number; team: string }> = [];
     for (const [week, team] of parsePins(query[pinKey(i)])) {
+      const thisOne = mine?.week === week;
       const playable =
-        !spent.has(team) &&
+        !(thisOne && mine.locked) &&
+        (!spent.has(team) || (thisOne && mine.team === team)) &&
         (weeks.find((w) => w.week === week)?.candidates ?? []).some((c) => c.team === team);
       if (playable) valid.set(week, team);
       else unavailable.push({ week, team });
@@ -236,15 +259,6 @@ export default async function SurvivorPage({
   // The baseline is the same field with only THIS pool's pins taken away, so the what-if
   // card measures this entry's choice and nothing else.
   const withoutMine = withPins.map((pool, i) => (i === viewing ? pools[i] : pool));
-
-  // This week mid-week (pool-win.ts WeekZero). Games already under way are dropped from
-  // the schedule, but rivals' picks on them still stand, so they are kept as locked games
-  // -- at their pregame chance, or the result once final. And a rival with no pick yet
-  // cannot take a Thursday-to-Saturday game twelve hours or less from kickoff.
-  const finals = new Map((await data.results().catch(() => [])).map((r) => [r.event_id, r]));
-  const nowMs = Date.now();
-  const openerCandidates = horizonWeeks.find((w) => w.candidates.length > 0)?.candidates ?? [];
-  const week0 = weekZero(board, finals, models.nfl ?? null, openerCandidates, nowMs);
 
   const poolPlans = buildPoolWinPlans(horizonWeeks, withPins, {
     crowding,
@@ -283,7 +297,7 @@ export default async function SurvivorPage({
   const hasWhatIf = pins.size > 0 || unavailablePins.length > 0;
   const survivals = poolPlans.map((p) => p.plan.survival).filter((s) => s > 0);
   const multi = {
-    pools: poolPlans.map((p) => ({ pool: p.pool, plan: p.plan })),
+    pools: poolPlans.map((p) => ({ pool: p.pool, plan: p.plan, submitted: p.submitted })),
     atLeastOne: survivals.length ? 1 - survivals.reduce((acc, s) => acc * (1 - s), 1) : 0,
     single: survivals[0] ?? 0,
   };
@@ -319,10 +333,15 @@ export default async function SurvivorPage({
   // survival figure has to be recomputed from the pinned plan's own weekly numbers --
   // reusing the unpinned one would show a constraint costing nothing at all.
   const spentHere = new Set(pools[poolIndex]?.used ?? []);
+  // The pick in for this entry, and the one the plan stands on (null under a what-if pin).
+  const mineHere = inAlready[poolIndex] ?? null;
+  const standing = poolEntry?.submitted ?? null;
+  // The best the planner can do instead, while the pick could still be changed.
+  const bestOther = standing && !standing.locked ? ranking.find((r) => r.candidate.team !== standing.team) ?? null : null;
   const weekByNumber = new Map(horizonWeeks.map((w) => [w.week, w]));
   const optionsFor = (week: number) =>
     (weekByNumber.get(week)?.candidates ?? [])
-      .filter((c) => !spentHere.has(c.team))
+      .filter((c) => !spentHere.has(c.team) || (mineHere?.week === week && mineHere.team === c.team))
       .map((c) => ({ team: c.team, winProbability: c.winProbability }));
 
   const before = baseline[poolIndex] ?? baseline[0];
@@ -396,8 +415,8 @@ export default async function SurvivorPage({
   }
 
   const thisWeek = plan.picks[0];
-  const alternatives = (weeks[0]?.candidates ?? [])
-    .filter((c) => c.team !== thisWeek?.pick?.team)
+  const alternatives = (mineHere?.locked ? [] : weeks[0]?.candidates ?? [])
+    .filter((c) => c.team !== thisWeek?.pick?.team && !spentHere.has(c.team))
     .slice(0, 4);
 
   return (
@@ -481,9 +500,13 @@ export default async function SurvivorPage({
               <p key={i} className="flex items-baseline justify-between text-[12px]">
                 <span className="text-slate-400">{poolLabel(pools[i], i, pools)}</span>
                 <span className="tabular text-slate-200">
-                  {entry.plan.picks[0]?.pick
-                    ? `${entry.plan.picks[0].pick.team} (${percent(entry.plan.picks[0].pick.winProbability)})`
-                    : "nothing available"}
+                  {entry.submitted?.result
+                    ? `${entry.submitted.team} ${entry.submitted.result}`
+                    : entry.plan.picks[0]?.pick
+                      ? `${entry.plan.picks[0].pick.team} (${
+                          entry.submitted && !entry.submitted.priced ? "no line" : percent(entry.plan.picks[0].pick.winProbability)
+                        })${entry.submitted ? " · pick is in" : ""}`
+                      : "nothing available"}
                 </span>
               </p>
             ))}
@@ -602,6 +625,9 @@ export default async function SurvivorPage({
         pools={pools}
         index={poolIndex}
         suggestion={plan.picks[0]?.pick?.team ?? null}
+        week={openingWeek?.week ?? null}
+        submitted={mineHere ? { team: mineHere.team, locked: mineHere.locked } : null}
+        thisWeek={optionsFor(openingWeek?.week ?? -1).map((o) => o.team)}
         teams={[...new Set(weeks.flatMap((w) => w.candidates.map((c) => c.team)))].sort()}
       />
 
@@ -617,6 +643,8 @@ export default async function SurvivorPage({
         hrefFor={(key) => href({ pool: String(poolIndex), weeks: key })}
       />
 
+      {/* Whether the pick would change with the horizon is a question about choosing it. */}
+      {mineHere ? null : (
       <Card className="mb-3 px-3.5 py-2.5">
         <p className="text-[12px] leading-relaxed text-slate-400">
           {stable ? (
@@ -641,6 +669,7 @@ export default async function SurvivorPage({
           )}
         </p>
       </Card>
+      )}
 
       {whatIf ? (
         <Card className="mb-3 border-amber-700/40 px-3.5 py-3">
@@ -737,6 +766,7 @@ export default async function SurvivorPage({
             options={optionsFor(entry.week)}
             pool={poolIndex}
             pinned={pins.has(entry.week)}
+            submitted={index === 0 ? standing : null}
           />
         ))}
       </div>
@@ -753,7 +783,9 @@ export default async function SurvivorPage({
                 <span className="min-w-0 truncate text-slate-300">
                   {row.candidate.team}
                   <span className="ml-1.5 text-slate-600">
-                    {percent(row.candidate.winProbability)} win
+                    {standing?.team === row.candidate.team
+                      ? standing.result ?? `${percent(standing.candidate.winProbability)} win · your pick`
+                      : `${percent(row.candidate.winProbability)} win`}
                   </span>
                 </span>
                 <span className="shrink-0 pl-2 text-slate-500">
@@ -785,7 +817,23 @@ export default async function SurvivorPage({
           ) : null}
 
           <p className="mt-2.5 text-[12px] leading-relaxed text-slate-400">
-            {!havePopularity ? (
+            {standing ? (
+              <>
+                <span className="font-medium text-slate-300">
+                  Your week {standing.week} pick is in: {standing.team}.
+                </span>{" "}
+                Everything on this page is planned from it.{" "}
+                {standing.result
+                  ? `They ${standing.result}${standing.counted ? ", which your losses already include" : ""}.`
+                  : standing.locked
+                    ? "Their game has started, so it stands."
+                    : bestOther
+                      ? bestOther.poolWin > (poolEntry?.poolWin ?? 0) + 0.001
+                        ? `If you can still change it, ${bestOther.candidate.team} rates higher: ${percent(bestOther.poolWin)} to take the pool against ${percent(poolEntry?.poolWin ?? 0)}.`
+                        : `No switch is clearly better; the next best is ${bestOther.candidate.team} at ${percent(bestOther.poolWin)} to take the pool against ${percent(poolEntry?.poolWin ?? 0)}.`
+                      : ""}
+              </>
+            ) : !havePopularity ? (
               <>
                 <span className="font-medium text-slate-300">
                   Ranked on survival, because the field is unmeasured.
@@ -893,6 +941,8 @@ export default async function SurvivorPage({
               {(() => {
                 const short = (t: string | null | undefined) => (t ? t.split(" ").pop() : "");
                 const cols = Math.max(...field.rows.map((r) => r.used.length));
+                // This pool may have begun mid-season, so its first column is not week 1.
+                const start = Math.max(1, (plan.picks[0]?.week ?? cols + 1) - cols);
                 return (
                   <div className="-mx-1 mt-2 overflow-x-auto">
                     <table className="w-full min-w-[420px] text-[11px]">
@@ -900,7 +950,7 @@ export default async function SurvivorPage({
                         <tr className="text-[10px] uppercase tracking-wider text-slate-500">
                           <th className="px-1 py-1 text-left font-medium">#</th>
                           {Array.from({ length: cols }, (_, i) => (
-                            <th key={i} className="px-1 py-1 text-left font-medium">Wk {i + 1}</th>
+                            <th key={i} className="px-1 py-1 text-left font-medium">Wk {start + i}</th>
                           ))}
                           <th className="px-1 py-1 text-left font-medium">Wk {plan.picks[0]?.week ?? cols + 1}</th>
                           <th className="px-1 py-1 text-left font-medium">Lives</th>

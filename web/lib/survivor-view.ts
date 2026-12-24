@@ -41,6 +41,7 @@ export function weekZero(
   nowMs: number,
 ) {
   const locked = new Map<string, Candidate>();
+  const over = new Set<string>();
   for (const g of board) {
     const start = Date.parse(g.commenceTime);
     if (g.league !== "nfl" || !(start <= nowMs) || nowMs - start > 5 * 86_400_000) continue;
@@ -56,6 +57,7 @@ export function weekZero(
       [g.awayTeam, g.homeTeam, 1 - homeChance, false],
     ] as const) {
       if (!team || !opponent) continue;
+      if (final) over.add(team);
       locked.set(team, {
         team, opponent, home, winProbability: chance, spread: 0,
         commenceTime: g.commenceTime, eventId: g.eventId,
@@ -70,7 +72,7 @@ export function weekZero(
       })
       .map((c) => c.team),
   );
-  return { locked, closedToUnpicked };
+  return { locked, closedToUnpicked, final: over };
 }
 
 /** Survival with a spare life, and what surviving is worth against a field of this size. */

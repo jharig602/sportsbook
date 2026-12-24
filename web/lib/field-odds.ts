@@ -18,7 +18,7 @@
  */
 import { lastStandingWin, prepareField } from "./last-standing";
 import { aliveCurve } from "./pool-odds";
-import { fieldFromRivals, poolCrowding, type Field, type PoolEntry, type WeekZero } from "./pool-win";
+import { fieldFromRivals, poolCrowding, rivalPick, type Field, type PoolEntry, type WeekZero } from "./pool-win";
 import { fieldState } from "./pools";
 import { allocatePicks, followRecord, followTilt, pickChances, type Shares } from "./rival-habits";
 import { buildPlan, type Candidate, type Week } from "./survivor";
@@ -129,10 +129,7 @@ export function fieldOdds(
     const losses = g.losses ?? 0;
     const spent = new Set(g.used);
     const line: (Candidate | null)[] = planning.map((week, i) => {
-      const pick =
-        i === 0 && live && g.pick
-          ? week.candidates.find((c) => c.team === g.pick) ?? options.week0?.locked?.get(g.pick) ?? null
-          : null;
+      const pick = i === 0 && live ? rivalPick(g, week.candidates, options.week0) : null;
       // This week: their known pick, else what their habit predicts. Later weeks: their
       // best team left -- national shares do not exist for weeks nobody has picked yet.
       const choice =
@@ -162,7 +159,8 @@ export function fieldOdds(
   rows.push({
     you: true,
     n: 1,
-    used: pool.used,
+    // This week's pick has its own column; the rest is history.
+    used: pool.pick?.week === planning[0].week ? pool.used.filter((t) => t !== pool.pick?.team) : pool.used,
     losses: pool.myLosses ?? 0,
     pick: options.you.teams[0] ?? null,
     teams: options.you.teams,

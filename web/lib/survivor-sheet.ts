@@ -97,6 +97,8 @@ export interface SheetRow {
   losses: number;
   /** Picks whose game is not final yet. */
   pending: number;
+  /** Weeks whose pick is final, so its result is in `losses`. */
+  counted: Set<number>;
   alive: boolean;
 }
 
@@ -128,12 +130,14 @@ export function readSheet(input: SheetRowInput[], finals: FinalGame[], lossesAll
     }
     let lost = 0;
     let pending = 0;
+    const counted = new Set<number>();
     for (const [week, team] of picks) {
       const game = finals.find((g) => g.week === week && (g.home === team || g.away === team));
       if (!game) {
         pending += 1;
         continue;
       }
+      counted.add(week);
       const mine = game.home === team ? game.homeScore : game.awayScore;
       const theirs = game.home === team ? game.awayScore : game.homeScore;
       if (mine <= theirs) lost += 1; // a tie counts as a loss in this pool
@@ -144,6 +148,7 @@ export function readSheet(input: SheetRowInput[], finals: FinalGame[], lossesAll
       picks,
       losses,
       pending,
+      counted,
       alive: losses <= lossesAllowed,
     };
   });
@@ -174,18 +179,24 @@ export function readSheet(input: SheetRowInput[], finals: FinalGame[], lossesAll
 export function entryUpdate(sheet: Sheet, who: string) {
   const me = sheet.rows.find((r) => r.who === key(who));
   if (!me) return null;
-  const groups = new Map<string, { used: string[]; pick?: string; n: number; losses: number }>();
+  const groups = new Map<string, { used: string[]; pick?: string; n: number; losses: number; counted?: boolean }>();
   for (const r of sheet.rows) {
     if (r === me || !r.alive) continue;
-    const used = [...r.picks.entries()].filter(([w]) => w < sheet.week).map(([, t]) => t).sort();
+    // In week order, never alphabetical: rival-habits.ts reads the nth team as the nth
+    // week's pick, to learn how often each rival follows this pool's crowd.
+    const used = [...r.picks.entries()].filter(([w]) => w < sheet.week).sort(([a], [b]) => a - b).map(([, t]) => t);
     const pick = r.picks.get(sheet.week);
+    const counted = pick !== undefined && r.counted.has(sheet.week);
     const id = JSON.stringify([used, pick ?? null, r.losses]);
     const group = groups.get(id);
     if (group) group.n += 1;
-    else groups.set(id, { used, ...(pick ? { pick } : {}), n: 1, losses: r.losses });
+    else groups.set(id, { used, ...(pick ? { pick } : {}), n: 1, losses: r.losses, ...(counted ? { counted } : {}) });
   }
+  const mine = me.picks.get(sheet.week);
   return {
     used: [...new Set(me.picks.values())],
+    // Always written, so a sheet without this week's pick clears one recorded earlier.
+    pick: mine ? { week: sheet.week, team: mine, ...(me.counted.has(sheet.week) ? { counted: true } : {}) } : undefined,
     myLosses: me.losses,
     field: sheet.field,
     entered: sheet.rows.length,
