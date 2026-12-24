@@ -10,6 +10,7 @@ import {
   shopSide,
   type BookQuote,
 } from "./shop.ts";
+import { moveSpread } from "./key-numbers.ts";
 import type { MarginModel } from "./probability.ts";
 import type { Side } from "./types.ts";
 
@@ -42,25 +43,32 @@ test("larger oriented line is better for whoever holds it", () => {
 });
 
 test("the whole point: a one-point gap clears the vig, a half-point does not", () => {
-  // Three books at -3, one outlier at -2. The outlier is a full point better.
+  // Three books at -5, one outlier at -4. The outlier is a full point better.
   const [outlier] = shopSide(
-    [quote("Outlier", -2), quote("A", -3), quote("B", -3), quote("C", -3)],
+    [quote("Outlier", -4), quote("A", -5), quote("B", -5), quote("C", -5)],
     NFL,
   ).filter((r) => r.book === "Outlier");
 
-  assert.equal(outlier.consensusLine, -3);
+  assert.equal(outlier.consensusLine, -5);
   assert.equal(outlier.advantagePoints, 1);
-  // 50% + 3.24pp of edge, against the 52.4% that -110 demands.
-  assert.ok(outlier.fairProbability! > 0.532 && outlier.fairProbability! < 0.533);
+  // 50% + 3.1pp of edge, against the 52.4% that -110 demands.
+  assert.ok(outlier.fairProbability! > 0.529 && outlier.fairProbability! < 0.532);
   assert.ok(outlier.breakEven! > 0.523 && outlier.breakEven! < 0.525);
   assert.ok(outlier.expectedRoi! > 0, "a full point should beat -110");
 
   const [half] = shopSide(
-    [quote("Outlier", -2.5), quote("A", -3), quote("B", -3), quote("C", -3)],
+    [quote("Outlier", -4.5), quote("A", -5), quote("B", -5), quote("C", -5)],
     NFL,
   ).filter((r) => r.book === "Outlier");
   assert.equal(half.advantagePoints, 0.5);
   assert.ok(half.expectedRoi! < 0, "half a point is real but does not cover the hold");
+
+  // Except at 3, where games land: the same half point is worth more than twice as much.
+  const [key] = shopSide(
+    [quote("Outlier", -2.5), quote("A", -3), quote("B", -3), quote("C", -3)],
+    NFL,
+  ).filter((r) => r.book === "Outlier");
+  assert.ok(key.expectedRoi! > 0);
 });
 
 test("the books that match consensus price out at the hold, not at zero", () => {
@@ -136,7 +144,7 @@ test("a total is priced on the league's spread of results, not a blowout's", () 
 
 test("a book with one price counts as a coin flip at its own line", () => {
   const row = shopSide([quote("X", -2), { book: "Typed", market: "spread", side: "home", line: -3, price: -130 }], NFL).find((r) => r.book === "X")!;
-  assert.ok(Math.abs(row.fairProbability! - 0.5 - pointsToProbability(NFL)) < 1e-9);
+  assert.equal(row.fairProbability, moveSpread(0.5, -3, -2, NFL));
 });
 
 test("a moneyline is shopped on price against the de-vigged consensus", () => {
@@ -384,16 +392,18 @@ test("a synthetic widening band does reorder the board", () => {
   // The ranking failure this fix is really about. Two identical 2-point gaps: at the
   // league-wide density they price the same and the blowout can top the board on
   // rounding alone. Measured properly, the near-pick'em one is plainly worth more.
+  // A league with no measured margins, so only the width differs and not the key numbers.
+  const model = { ...SYNTHETIC_WIDENING, league: "synthetic" };
   const at = (line: number, book: string): BookQuote => ({
     book, market: "spread", side: "home", line, price: -110, oppositePrice: -110,
   });
   const blowout = shopSide(
     [at(-42.5, "X"), at(-44.5, "A"), at(-44.5, "B"), at(-44.5, "C")],
-    SYNTHETIC_WIDENING,
+    model,
   ).find((r) => r.book === "X")!;
   const pickem = shopSide(
     [at(1, "X"), at(-1, "A"), at(-1, "B"), at(-1, "C")],
-    SYNTHETIC_WIDENING,
+    model,
   ).find((r) => r.book === "X")!;
 
   assert.equal(blowout.advantagePoints, 2);

@@ -1,3 +1,4 @@
+import { moveSpread } from "./key-numbers";
 import { impliedProbability, deVig, sdForSpread, type MarginModel } from "./probability";
 import type { Market, Side } from "./types";
 
@@ -197,7 +198,8 @@ export interface BookView {
  * The middle book's probability of this side at THIS line.
  *
  * Each book's own two prices set its probability, and its line is then moved to the one
- * being priced. Until 2026-12-24 the middle line counted as a coin flip whatever the books
+ * being priced, counting how often games land on the margins in between.
+ * Until 2026-12-24 the middle line counted as a coin flip whatever the books
  * charged for it. A book at -3 (-125) does not think -3 is a coin flip, so every cheap price
  * on the unpopular side read as an edge: the picks claimed +1.8% where +1.1% was there.
  */
@@ -217,10 +219,14 @@ export function fairFromBooks(
     if (line === null || view.line === null || !model) continue;
     // The size bands are fitted on spreads. A total looked up in them lands in the blowout
     // band and overprices a point by about 13%, so it takes the league-wide figure.
-    const perPoint = pointsToProbability(model, market === "spread" ? view.line : null);
+    const perPoint = pointsToProbability(model, null);
     if (!(perPoint > 0)) continue;
-    const better = orientedLine(market, side, line) - orientedLine(market, side, view.line);
-    at.push(Math.min(0.99, Math.max(0.01, view.fair + better * perPoint)));
+    // Not every point of a spread is worth the same: 3 and 7 are where games land.
+    const moved =
+      market === "spread"
+        ? moveSpread(view.fair, view.line, line, model)
+        : view.fair + (orientedLine(market, side, line) - orientedLine(market, side, view.line)) * perPoint;
+    at.push(Math.min(0.99, Math.max(0.01, moved)));
   }
   return median(at);
 }

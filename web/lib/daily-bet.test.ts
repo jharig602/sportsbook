@@ -332,3 +332,19 @@ test("the parlay of the day inherits the rule, because it draws on the same bets
   const parlayGames = (result.parlay?.legs ?? []).map((leg) => leg.row.eventId);
   assert.ok(!parlayGames.includes("A"), `a leg bet against the Lions: ${parlayGames}`);
 });
+
+test("a good record cannot make a price worse than fair into the pick", () => {
+  // Break-even at -110 is 52.4%. At 52% the price is a bad one, however hot the cell has run.
+  const hot = graded("spread", "nfl", 0.4, true, 400);
+  assert.equal(pickDailyBet([edge({ fairProbability: 0.52 })], { ...base, grades: hot }).pick, null);
+  assert.ok(pickDailyBet([edge({ fairProbability: 0.53 })], { ...base, grades: hot }).pick);
+});
+
+test("a parlay's price against fair leaves the learned correction out", () => {
+  const rows = [edge({ eventId: "A" }), edge({ eventId: "B" }), edge({ eventId: "C" })];
+  const plain = pickDailyBet(rows, base).parlay!;
+  assert.ok(Math.abs(plain.vsFair - plain.roi) < 1e-9);
+  const learned = pickDailyBet(rows, { ...base, grades: graded("spread", "nfl", 0.5, true, 100) }).parlay!;
+  assert.ok(learned.roi > plain.roi);
+  assert.equal(learned.vsFair, plain.vsFair);
+});

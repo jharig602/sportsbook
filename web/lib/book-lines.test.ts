@@ -109,13 +109,13 @@ test("the real case end to end: DK -1.5 juiced against MGM -1", () => {
 test("a genuinely stale second book shows up as positive return", () => {
   const rows = shopAll(
     quotesForGame(GAME, [
-      row({ line: 0.5, price: -110 }),
-      row({ quote_id: "q2", side: "away", line: -0.5, price: -110 }),
+      row({ line: 2.5, price: -110 }),
+      row({ quote_id: "q2", side: "away", line: -2.5, price: -110 }),
     ], "DraftKings", FIXTURE_NOW),
     NFL,
   );
   const mgm = rows.find((r) => r.book === "BetMGM" && r.market === "spread" && r.side === "home")!;
-  assert.equal(mgm.advantagePoints, 2);
+  assert.equal(mgm.advantagePoints, 4);
   assert.ok(mgm.expectedRoi! > 0);
   // And the board's ranking puts it first without being told to.
   assert.equal(rows[0].book, "BetMGM");
@@ -191,8 +191,8 @@ test("a fresh quote is unaffected", () => {
   const rows = shopAll(
     quotesForGame(
       GAME,
-      [row({ observed_at: "2026-09-12T12:30:00Z", line: 0.5 }),
-       row({ quote_id: "q2", observed_at: "2026-09-12T12:30:00Z", side: "away", line: -0.5 })],
+      [row({ observed_at: "2026-09-12T12:30:00Z", line: 2.5 }),
+       row({ quote_id: "q2", observed_at: "2026-09-12T12:30:00Z", side: "away", line: -2.5 })],
       "DraftKings",
       new Date("2026-09-12T13:00:00Z"),
     ),

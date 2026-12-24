@@ -308,8 +308,8 @@ export default async function ShopPage({
           This asks whether one book disagrees with the <em>others</em>. Each of the other
           books&rsquo; two prices say how likely it thinks the bet is, with its cut taken
           out. That is moved to the number you are being offered &mdash; a point of line is
-          worth about 3.2 points of win probability in the NFL and 2.6 in college &mdash;
-          and the middle book is the fair chance. The percentage is how this price compares
+          worth about 3 points of win probability, and about twice that across 3 or 7, where
+          games land most &mdash; and the middle book is the fair chance. The percentage is how this price compares
           with it, per dollar.
         </p>
         <p className="mt-2 text-[12px] leading-relaxed text-slate-400">

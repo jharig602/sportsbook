@@ -20,6 +20,7 @@
  * still moving; the whole point of the message is which price is cheapest, which is only
  * worth knowing close to when you would take it.
  */
+import { vsFair } from "./shop-rule";
 import type { Game } from "./types";
 
 export const FAVOURITE_WINDOW_HOURS = 30;
@@ -88,7 +89,7 @@ export function dueFavouriteGames(
  * unit the choice is actually made in.
  */
 export function describeCost(expectedRoi: number): string {
-  if (expectedRoi >= 0) return `priced ${(expectedRoi * 100).toFixed(1)}% better than fair`;
+  if (expectedRoi >= 0) return vsFair(expectedRoi);
   const cents = -expectedRoi * 100;
   return `costs about ${cents < 1 ? cents.toFixed(1) : Math.round(cents)}¢ per $1 in vig`;
 }

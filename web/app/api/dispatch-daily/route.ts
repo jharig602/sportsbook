@@ -7,6 +7,7 @@ import { HOUSE } from "@/lib/owner";
 import { centralDate, promoDue } from "@/lib/promo-window";
 import { listSubscriptions, sendPush } from "@/lib/push";
 import { dailySentOn, recordDailySent } from "@/lib/settings-db";
+import { vsFair } from "@/lib/shop-rule";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ sent: 0, reason: view.reason, considered: view.considered });
     }
 
-    const { row, p, roi } = candidate;
+    const { row, p } = candidate;
     const who =
       row.side === "home" ? row.homeTeam : row.side === "away" ? row.awayTeam : row.side === "over" ? "Over" : "Under";
     const number =
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
       title: "Bet of the day",
       body:
         `${who}${number}${price} at ${row.book} — wins ~${Math.round(p * 100)}%, ` +
-        `priced ${(roi * 100).toFixed(1)}% better than fair.${parlayText}`,
+        `${vsFair(row.expectedRoi ?? 0)}.${parlayText}`,
       tag: "bet-of-the-day",
       renotify: true,
       url: "/shop",

@@ -129,6 +129,8 @@ export interface DailyParlay {
   p: number;
   /** Expected return per dollar at `price`. */
   roi: number;
+  /** The same without the learned correction: how the ticket's price compares with fair. */
+  vsFair: number;
 }
 
 /**
@@ -165,7 +167,8 @@ export function bestParlay(
     const roi = p * (1 + profitPerDollar(price)) - 1;
     if (!(roi > 0)) continue;
     if (!best || p > best.p || (p === best.p && roi > best.roi)) {
-      best = { legs, book, price, p, roi };
+      const fair = legs.reduce((acc, l) => acc * (l.row.fairProbability as number), 1);
+      best = { legs, book, price, p, roi, vsFair: fair * (1 + profitPerDollar(price)) - 1 };
     }
   }
   return best;
@@ -251,7 +254,9 @@ export function pickDailyBet(
     const measuredEdge = (p - row.breakEven) * 100;
     const edgePoints = calibratedEdgePoints(measuredEdge, options.calibration ?? null);
     const roi = expectedRoi(p, row.price);
-    if (edgePoints >= minEdge && roi > 0) {
+    // The price has to be a good one by itself. A record can say a kind of bet has been
+    // underrated; it cannot make a price worse than fair into one worth taking.
+    if (edgePoints >= minEdge && roi > 0 && expectedRoi(row.fairProbability, row.price) > 0) {
       qualifying.push({ row, p, edgePoints, roi, adjustment });
     }
   }

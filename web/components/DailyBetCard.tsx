@@ -5,7 +5,7 @@ import { betHref } from "@/lib/bet-link";
 import type { BoardEdge } from "@/lib/board-shop";
 import type { DailyBetView } from "@/lib/daily-bet-plan";
 import { formatKickoff } from "@/lib/format";
-import { PRICE_NOT_PROFIT } from "@/lib/shop-rule";
+import { PRICE_NOT_PROFIT, vsFair } from "@/lib/shop-rule";
 
 function signed(n: number): string {
   return n > 0 ? `+${n}` : String(n);
@@ -56,7 +56,7 @@ export function DailyBetCard({ view }: { view: DailyBetView }) {
       {candidate ? (
         <div className="px-3.5 py-2.5">
           {(() => {
-            const { row, p, edgePoints, roi, adjustment } = candidate;
+            const { row, p, edgePoints, adjustment } = candidate;
             const cell = `${row.league.toUpperCase()} ${row.market}`;
             return (
               <>
@@ -74,7 +74,7 @@ export function DailyBetCard({ view }: { view: DailyBetView }) {
                   Wins about <span className="font-semibold text-slate-100">{pct(p)}</span> of the
                   time &middot;{" "}
                   <span className="text-emerald-300">
-                    priced {(roi * 100).toFixed(1)}% better than fair
+                    {vsFair(row.expectedRoi ?? 0)}
                   </span>{" "}
                   &middot; {edgePoints.toFixed(1)} pts over break-even
                 </p>
@@ -154,7 +154,7 @@ export function DailyBetCard({ view }: { view: DailyBetView }) {
                 <span className="font-semibold text-slate-100">{pct(view.parlay.p)}</span>{" "}
                 &middot;{" "}
                 <span className="text-emerald-300">
-                  priced {(view.parlay.roi * 100).toFixed(1)}% better than fair
+                  {vsFair(view.parlay.vsFair)}
                 </span>
               </p>
               <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">

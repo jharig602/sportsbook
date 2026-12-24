@@ -157,11 +157,19 @@ Each other book's two prices set its probability at its own line, that is moved 
 being priced, and the middle book is the answer. Before, the middle line was a coin flip
 whatever it cost, so any cheap price on the unpopular side read as an edge.
 
+**A spread moves across margins, not points** (`moveSpread`, `key-numbers.ts`). Games land on
+3 about 6.5% of the time when the spread is near it, twice what a smooth curve says, and
+college lands on 7 almost as often. Weights are measured (`scripts/key-numbers.ts`, workflow
+`key-numbers`) and held up on the half of the games they were not fitted on. Without them the
+cheap side of a 3 tops the board: +2.5 (+111) against a field at +3 read as +5.1%. Totals
+still move at a flat rate.
+
 **The shop has its own version stamp** (`SHOP_RULE_VERSION`, `shop-rule.ts`). It used to
 borrow the line-MOVE rule's id, so changing either would have reset the other's record. Bump
 it whenever `shopSide` would answer differently. Record shows the two versions one at a time
 (`?rule=before`), and the census calibration reads only the current one. **The bet of the day
-still learns from both**: the old record is what keeps it off NFL spreads.
+still learns from both**: the old record is what keeps it off NFL spreads. Learning can veto a
+good price but never rescue one worse than fair.
 
 **Shop wording: a good price, never a profit** (`PRICE_NOT_PROFIT`). The number is "vs fair"
 or "best price", on the Shop, the game page, the bet of the day, its push and `get_shop`. Do
