@@ -172,6 +172,15 @@ dollar has variance exactly `b`, so a cell is called only when its return clears
 market, side and line** first — several books on one number were counted as several
 results decided by one game. The bet of the day learns from the collapsed results too.
 
+**Has it made money? No: about break-even** (`scripts/edge-size.ts`, workflow `edge-size`,
+2026-12-24, errors clustered by game). Live picks returned **-0.8% +/- 3.1** on 3,315 results
+from 842 games, against +1.8% predicted. The census says the edge is real as a *saving*:
+betting every line returned -3.3%, and the return rises with the measured edge all the way
+up (-13% below -4 points, -5% to -2, -2% to 0, about 0 above it; slope 1.12 +/- 0.43). So
+shopping recovers roughly the vig and has not been shown to beat it. Being pickier is
+unproven, not disproven: picks predicted at 5% or more returned +6.8% +/- 16 on 241. At that
+rate no season settles it, so do not present a top band, or a best cell, as a way to win.
+
 Only shopping has a **calibration** table, because only it states a probability. A band
 is judged against *its own claim*, not break-even: predicting 42% and delivering 42% is
 honest and still a losing bet. A Brier score sits alongside, because a rule that says
