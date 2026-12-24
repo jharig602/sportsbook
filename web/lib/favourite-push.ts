@@ -88,7 +88,7 @@ export function dueFavouriteGames(
  * unit the choice is actually made in.
  */
 export function describeCost(expectedRoi: number): string {
-  if (expectedRoi >= 0) return `+${(expectedRoi * 100).toFixed(1)}% expected`;
+  if (expectedRoi >= 0) return `priced ${(expectedRoi * 100).toFixed(1)}% better than fair`;
   const cents = -expectedRoi * 100;
   return `costs about ${cents < 1 ? cents.toFixed(1) : Math.round(cents)}¢ per $1 in vig`;
 }

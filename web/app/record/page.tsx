@@ -585,7 +585,7 @@ function CalibrationTable({ calibration }: { calibration: Calibration }) {
 export default async function RecordPage({
   searchParams,
 }: {
-  searchParams: Promise<{ market?: string; league?: string; source?: string }>;
+  searchParams: Promise<{ market?: string; league?: string; source?: string; rule?: string }>;
 }) {
   const params = await searchParams;
   // Which rule these numbers describe. It was never named before, and a page called
@@ -600,11 +600,22 @@ export default async function RecordPage({
       : "all";
   const league: LeagueFilter =
     params.league === "nfl" || params.league === "ncaaf" ? params.league : "all";
+  // The shop's math changed on 2026-12-24 (shop-rule.ts). The two records are two rules, so
+  // they are shown one at a time and never added together.
+  const before = source === "shop" && params.rule === "before";
+  const href = (to: { source?: string; market?: string; league?: string; rule?: string }) => {
+    const next = { source, market, league, rule: before ? "before" : "now", ...to };
+    const query = new URLSearchParams({ source: next.source });
+    if (next.market !== "all") query.set("market", next.market);
+    if (next.league !== "all") query.set("league", next.league);
+    if (next.source === "shop" && next.rule === "before") query.set("rule", "before");
+    return `/record?${query}`;
+  };
   const data = getData();
   const [alerts, moverGrades, shopGrades, models, counts, freshness] = await Promise.all([
     data.alerts(),
     data.grades(),
-    data.shopGrades(),
+    before ? data.shopGradesBefore() : data.shopGrades(),
     data.marginModels(),
     data.alertCounts(),
     data.freshness(),
@@ -669,12 +680,26 @@ export default async function RecordPage({
           { key: "shop", label: "Line shopping" },
         ]}
         active={source}
-        hrefFor={(key) =>
-          `/record?source=${key}${market === "all" ? "" : `&market=${market}`}${
-            league === "all" ? "" : `&league=${league}`
-          }`
-        }
+        hrefFor={(key) => href({ source: key })}
       />
+
+      {source === "shop" ? (
+        <>
+          <Segmented
+            options={[
+              { key: "now", label: "Since Dec 24" },
+              { key: "before", label: "Before" },
+            ]}
+            active={before ? "before" : "now"}
+            hrefFor={(key) => href({ rule: key })}
+          />
+          <p className="mb-3 text-[11px] leading-relaxed text-slate-500">
+            {before
+              ? "The record under the old math, which counted the middle line as a coin flip even when the books charged more for one side. It claimed too much, and it is finished: only games already picked are still being added."
+              : "The record under the corrected math, which counts what each book charges. It started from nothing on December 24."}
+          </p>
+        </>
+      ) : null}
 
       <Stats
         items={
@@ -714,9 +739,7 @@ export default async function RecordPage({
             ...MARKETS.map((m) => ({ key: m, label: m === "moneyline" ? "ML" : m })),
           ]}
           active={market}
-          hrefFor={(key) =>
-            `/record?source=${source}&market=${key}${league === "all" ? "" : `&league=${league}`}`
-          }
+          hrefFor={(key) => href({ market: key })}
         />
         <Segmented
           options={[
@@ -724,9 +747,7 @@ export default async function RecordPage({
             ...LEAGUES.map((l) => ({ key: l, label: l.toUpperCase() })),
           ]}
           active={league}
-          hrefFor={(key) =>
-            `/record?source=${source}&league=${key}${market === "all" ? "" : `&market=${market}`}`
-          }
+          hrefFor={(key) => href({ league: key })}
         />
       </div>
 
@@ -759,16 +780,11 @@ export default async function RecordPage({
 
       {source === "shop" && shopGrades.length === 0 ? (
         <Empty
-          title="No cross-book edges scored yet"
+          title="Nothing scored under this math yet"
           detail={
             <>
-              Until now the board computed an expected return, showed it, sometimes sent
-              a notification about it, and never checked. Nothing was stored that could
-              settle the claim &mdash; `shop_notifications` kept the book, game, market
-              and side, but no line and no price, so it could not be graded in either
-              direction. Every number you have read on this page until now was the
-              line-movement rule, not this one. Recording starts from the next collector
-              run; grades follow once those games finish.
+              Picks are written down on every update and scored once their games finish.
+              {before ? null : " The record up to December 24 is under Before."}
             </>
           }
         />

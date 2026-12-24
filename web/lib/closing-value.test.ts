@@ -23,12 +23,13 @@ test("the juice counts: a cheap price on the unpopular side is not an edge", () 
   const q = ["A", "B", "C"].flatMap((b) => spread(b, -3, -130, 110));
   const p = fairAtLine(fairQuotes(q, "spread", "away"), { book: "X", market: "spread", side: "away", line: 3 }, MODEL)!;
   assert.ok(p < 0.46, `${p}`);
-  // The app's own rule calls it 50%, and so sees a profit at +105.
+  // The Shop called it 50% until 2026-12-24 and saw a profit at +105. It now agrees.
   const shop = shopSide(
-    [{ book: "X", market: "spread", side: "away", line: 3, price: 105 }, ...q.filter((x) => x.side === "away").map((x) => ({ ...x, market: "spread" as const, observedAt: undefined }))],
+    [{ book: "X", market: "spread", side: "away", line: 3, price: 105 }, ...q.filter((x) => x.side === "away").map((x) => ({ ...x, market: "spread" as const, observedAt: undefined, oppositePrice: -130 }))],
     MODEL,
   ).find((r) => r.book === "X")!;
-  assert.ok(shop.expectedRoi! > 0);
+  assert.ok(Math.abs(shop.fairProbability! - p) < 1e-9);
+  assert.ok(shop.expectedRoi! < 0);
 });
 
 test("a better number is worth more, on every kind of side", () => {

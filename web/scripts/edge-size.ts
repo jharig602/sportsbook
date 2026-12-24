@@ -20,7 +20,11 @@ import { PICK_BANDS, summary, type Result } from "../lib/clustered-return";
 import { calibrate, collapseCensus, gradeCensus } from "../lib/edge-calibration";
 import { profitPerDollar } from "../lib/profit-boost";
 import { collapseByOutcome } from "../lib/shop-record";
+import { shopRuleSql } from "../lib/shop-rule";
 import type { ShopGrade } from "../lib/types";
+
+/** RULE=before measures the math used until 2026-12-24, which is what the notes quote. */
+const RULE = process.env.RULE === "before" ? "before" : "now";
 
 function print(label: string, rows: Result[]) {
   const s = summary(rows);
@@ -37,7 +41,7 @@ async function main(url: string) {
   const grades = (await db.query(`
     SELECT g.*, COALESCE(p.replayed, FALSE) AS replayed, p.event_id, p.book
       FROM shop_grades g LEFT JOIN shop_picks p USING (pick_id)
-     WHERE g.rule_version_id = (SELECT rule_version_id FROM active_rule WHERE id = 1)`)).rows as ShopGrade[];
+     WHERE g.rule_version_id = ${shopRuleSql(RULE)}`)).rows as ShopGrade[];
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   const clean = grades.map((g) => ({ ...g, price: num(g.price), line: num(g.line), fair_probability: Number(g.fair_probability), expected_roi: num(g.expected_roi) }));
   for (const [label, rows] of [["live", clean.filter((g) => !g.replayed)], ["replayed", clean.filter((g) => g.replayed)]] as const) {
@@ -56,7 +60,7 @@ async function main(url: string) {
 
   const scores = new Map((await db.query("SELECT event_id, home_score, away_score FROM game_results WHERE completed = TRUE")).rows
     .map((r: Record<string, unknown>) => [String(r.event_id), { home_score: Number(r.home_score), away_score: Number(r.away_score) }]));
-  const graded = collapseCensus(gradeCensus(await listCensus(), scores)).filter((r) => Number.isFinite(profitPerDollar(r.price)) && r.edge_points !== null);
+  const graded = collapseCensus(gradeCensus(await listCensus(RULE), scores)).filter((r) => Number.isFinite(profitPerDollar(r.price)) && r.edge_points !== null);
   for (const [label, rows] of [["every priced line", graded], ["enough books to compare", graded.filter((r) => !r.thin_consensus)]] as const) {
     console.log(`\nCENSUS, ${label}`);
     const as = (list: typeof rows): Result[] => list.map((r) => {

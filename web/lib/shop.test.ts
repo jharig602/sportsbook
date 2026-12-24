@@ -118,6 +118,27 @@ test("price is shopped even when the line is identical", () => {
   assert.ok(cheap.expectedRoi! < 0);
 });
 
+test("what the others charge counts: a cheap price on the unpopular side is not an edge", () => {
+  // The flaw until 2026-12-24, seen live: a +109 underdog the others made a 48.7% bet was
+  // priced as a coin flip and shown at +4.5%.
+  const others = ["A", "B", "C"].map((book): BookQuote => ({ book, market: "spread", side: "away", line: 6.5, price: 100, oppositePrice: -120 }));
+  const row = shopSide([{ book: "X", market: "spread", side: "away", line: 6.5, price: 105, oppositePrice: -125 }, ...others], CFB).find((r) => r.book === "X")!;
+  assert.equal(row.advantagePoints, 0);
+  assert.ok(Math.abs(row.fairProbability! - 0.4783) < 0.001);
+  assert.ok(row.expectedRoi! < 0, "a coin flip at +105 would have read as +2.5%");
+});
+
+test("a total is priced on the league's spread of results, not a blowout's", () => {
+  const at = (book: string, line: number): BookQuote => ({ book, market: "total", side: "over", line, price: -110, oppositePrice: -110 });
+  const row = shopSide([at("X", 44), at("A", 45), at("B", 45), at("C", 45)], CFB_BUCKETED).find((r) => r.book === "X")!;
+  assert.ok(Math.abs(row.fairProbability! - 0.5 - pointsToProbability(CFB_BUCKETED, null)) < 1e-9);
+});
+
+test("a book with one price counts as a coin flip at its own line", () => {
+  const row = shopSide([quote("X", -2), { book: "Typed", market: "spread", side: "home", line: -3, price: -130 }], NFL).find((r) => r.book === "X")!;
+  assert.ok(Math.abs(row.fairProbability! - 0.5 - pointsToProbability(NFL)) < 1e-9);
+});
+
 test("a moneyline is shopped on price against the de-vigged consensus", () => {
   const rows = shopSide(
     [

@@ -16,6 +16,7 @@ import { databaseUrl } from "./env";
 import type { ScoreModel } from "./joint-score";
 import type { MarginModel } from "./probability";
 import { collapseAlerts, normalizeRow } from "./rows";
+import { shopRuleSql } from "./shop-rule";
 
 import type {
   Alert,
@@ -77,6 +78,8 @@ export interface DataSource {
    * only the line-movement rule, which reads as a verdict on the whole app.
    */
   shopGrades(): Promise<ShopGrade[]>;
+  /** The same record under the math used until 2026-12-24 (`shop-rule.ts`). Never pooled with it. */
+  shopGradesBefore(): Promise<ShopGrade[]>;
   results(): Promise<GameResult[]>;
   /** Fitted residual model per league; empty until fit_margins has run. */
   marginModels(): Promise<Record<string, MarginModel>>;
@@ -171,6 +174,7 @@ const fixtureSource: DataSource = {
   // truthful answer -- nothing has been scored -- and the page says so rather than
   // pretending the feature is missing.
   shopGrades: async () => [],
+  shopGradesBefore: async () => [],
   grades: async () => {
     const data = await snapshot();
     return activeOnly(data.grades, data.activeRuleVersion);
@@ -221,7 +225,7 @@ SELECT alert_id, created_at, league, event_id, market, side, kind,
  * cap on it would silently truncate the record itself -- the one thing that must never
  * be quietly shortened, since the whole argument on that page is about how long it is.
  */
-const SHOP_GRADES = `
+const shopGrades = (which: "now" | "before") => `
 SELECT g.grade_id, g.pick_id, g.graded_at, g.rule_version_id, g.league, g.market,
        g.side, g.line, g.price, g.fair_probability, g.expected_roi,
        g.result_covered, g.result_push,
@@ -232,7 +236,7 @@ SELECT g.grade_id, g.pick_id, g.graded_at, g.rule_version_id, g.league, g.market
        p.event_id, p.book
   FROM shop_grades g
   LEFT JOIN shop_picks p USING (pick_id)
- WHERE g.rule_version_id = (SELECT rule_version_id FROM active_rule WHERE id = 1)
+ WHERE g.rule_version_id = ${shopRuleSql(which)}
  ORDER BY g.graded_at DESC`;
 
 const GRADES = `
@@ -430,7 +434,8 @@ const postgresSource: DataSource = {
   alerts: cachedQuery(() => query<Alert>(ALERTS), "alerts"),
   history: async (eventId) => query<HistoryPoint>(HISTORY, [eventId]),
   grades: cachedQuery(() => query<Grade>(GRADES), "grades"),
-  shopGrades: cachedQuery(() => query<ShopGrade>(SHOP_GRADES).catch(() => []), "shopGrades"),
+  shopGrades: cachedQuery(() => query<ShopGrade>(shopGrades("now")).catch(() => []), "shopGrades"),
+  shopGradesBefore: cachedQuery(() => query<ShopGrade>(shopGrades("before")).catch(() => []), "shopGradesBefore"),
   freshness: cachedQuery(async () => {
     const rows = await query<{ started_at: string }>(FRESHNESS);
     const times = rows

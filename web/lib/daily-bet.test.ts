@@ -150,7 +150,7 @@ test("a bet that does not clear the house edge by enough is never the pick", () 
   // 53% at -110 is above break-even, but by less than the 1.5-point bar.
   const result = pickDailyBet([edge({ fairProbability: 0.53 })], base);
   assert.equal(result.pick, null);
-  assert.match(result.reason!, /clears the house edge/);
+  assert.match(result.reason!, /past break-even/);
 });
 
 test("learning can take a pick away", () => {

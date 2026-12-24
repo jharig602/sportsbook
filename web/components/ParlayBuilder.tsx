@@ -95,7 +95,7 @@ export function ParlayBuilder({ rows }: { rows: BoardEdge[] }) {
               </p>
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-wide text-slate-500">return</p>
+              <p className="text-[10px] uppercase tracking-wide text-slate-500">vs fair</p>
               <p
                 className={`text-[15px] font-semibold ${good ? "text-emerald-300" : "text-rose-300"}`}
               >
@@ -106,10 +106,11 @@ export function ParlayBuilder({ rows }: { rows: BoardEdge[] }) {
           </div>
 
           <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-            A {legs.length}-leg parlay of ordinary prices returns{" "}
-            <span className="tabular text-slate-400">{(typical * 100).toFixed(1)}%</span>.
+            A {legs.length}-leg parlay of ordinary prices is worth{" "}
+            <span className="tabular text-slate-400">{(typical * 100).toFixed(1)}%</span> against a
+            fair one.
             {good
-              ? " This one is positive only because every leg was, and the compounding works both ways."
+              ? " This one is priced better than fair because its legs are. Any error in them compounds too."
               : " Expected value compounds, so the vig is charged once per leg."}
           </p>
 

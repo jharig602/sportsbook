@@ -17,6 +17,7 @@ import { getData } from "@/lib/data";
 import { formatKickoff, formatLeague, formatLine, formatPrice } from "@/lib/format";
 import { getFavourites, getMyBooks } from "@/lib/settings-db";
 import { planBacking } from "@/lib/backing";
+import { PRICE_NOT_PROFIT } from "@/lib/shop-rule";
 import type { Side } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -67,7 +68,7 @@ function Row({ row }: { row: BoardEdge }) {
           {row.expectedRoi === null
             ? "—"
             : `${row.expectedRoi > 0 ? "+" : ""}${(row.expectedRoi * 100).toFixed(1)}%`}
-          <span className="text-[9px] font-normal opacity-70">return</span>
+          <span className="text-[9px] font-normal opacity-70">{good ? "best price" : "vs fair"}</span>
         </div>
 
         <div className="min-w-0 flex-1">
@@ -183,7 +184,7 @@ export default async function ShopPage({
     <>
       <PageHeader
         title="Shop"
-        subtitle="Where one book disagrees with the others, biggest first"
+        subtitle="The best price on each bet, against what the other books think it is worth"
       />
 
       {daily ? <DailyBetCard view={daily} /> : null}
@@ -221,11 +222,16 @@ export default async function ShopPage({
               { value: String(shop.books.length), label: "books" },
               {
                 value: String(visiblePositive.length),
-                label: "beat the vig",
+                label: "best prices",
                 tone: visiblePositive.length > 0 ? ("good" as const) : ("plain" as const),
               },
             ]}
           />
+
+          <p className="mb-3 px-1 text-[11px] leading-relaxed text-slate-500">
+            Green means priced better than fair. {PRICE_NOT_PROFIT} Use it to pick where to
+            place a bet you want anyway.
+          </p>
 
           <MyBooksPicker books={shop.books} selected={myBooks} />
 
@@ -238,7 +244,7 @@ export default async function ShopPage({
           {visiblePositive.length === 0 && visible[0] ? (
             <Card className="mb-3 px-3.5 py-2.5">
               <p className="text-[12px] leading-relaxed text-slate-400">
-                Nothing here clears the vig
+                Nothing is priced better than fair
                 {active === "all"
                   ? " right now"
                   : active === "mine"
@@ -251,8 +257,7 @@ export default async function ShopPage({
                 <span className="tabular text-slate-200">
                   {((visible[0].expectedRoi ?? 0) * 100).toFixed(1)}%
                 </span>
-                , against about &minus;4.5% for a book that matches consensus. That
-                distance is the finding.
+                , against about &minus;4.5% for a book that matches the others.
               </p>
             </Card>
           ) : null}
@@ -300,11 +305,21 @@ export default async function ShopPage({
           seven seasons of history made that verdict more confident, not less.
         </p>
         <p className="mt-2 text-[12px] leading-relaxed text-slate-400">
-          This asks whether one book disagrees with the <em>others</em>. A point of line
-          is worth about 3.2 points of win probability in the NFL and 2.6 in college,
-          against the 2.4 that &minus;110 charges. So a one-point disagreement clears the
-          vig outright and half a point does not &mdash; which makes this the only
-          comparison at this scale whose answer can be positive.
+          This asks whether one book disagrees with the <em>others</em>. Each of the other
+          books&rsquo; two prices say how likely it thinks the bet is, with its cut taken
+          out. That is moved to the number you are being offered &mdash; a point of line is
+          worth about 3.2 points of win probability in the NFL and 2.6 in college &mdash;
+          and the middle book is the fair chance. The percentage is how this price compares
+          with it, per dollar.
+        </p>
+        <p className="mt-2 text-[12px] leading-relaxed text-slate-400">
+          <span className="text-slate-300">What it has been worth.</span> A line taken at
+          random was worth about 4.4% less than it cost this season. The best prices were
+          worth about 0.5% less. So shopping saves roughly four cents on the dollar, and has
+          not beaten the market: by kickoff the other books had usually moved to meet it.
+          Until December 24 this page also counted the middle line as a coin flip even when
+          the books charged more for one side, which made some prices look better than they
+          were.
         </p>
         <p className="mt-2 text-[12px] leading-relaxed text-slate-400">
           Every book is measured against the median of the <em>others</em>, never
@@ -316,7 +331,7 @@ export default async function ShopPage({
         <p className="mt-2 text-[12px] leading-relaxed text-slate-400">
           Expect the best rows to sit at offshore books. They lag, which is exactly why
           they disagree with the field, and exactly why they rank highest. Filter to a
-          book you actually hold before treating anything here as a bet.
+          book you actually hold before reading anything into the top of the list.
         </p>
         <p className="mt-2 text-[12px] leading-relaxed text-slate-400">
           <a href="/edges" className="text-sky-400 underline underline-offset-2">

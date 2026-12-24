@@ -15,6 +15,10 @@ import type { Market, Side } from "./types";
  * 2.4-point vig at -110. So a one-point disagreement between books clears the vig
  * outright, where a same-book inconsistency never does.
  *
+ * What it has been worth: a better price, not a profit. By the last prices before kickoff
+ * the 2026 picks were worth 0.5% less than they cost (`scripts/closing-value.ts`), against
+ * about 4.4% less for a line taken at random.
+ *
  * Everything here is per-side and leave-one-out: the consensus a quote is measured
  * against never includes that quote. Including it would drag the reference toward the
  * number being tested and shrink the very gap this exists to find.
@@ -183,6 +187,44 @@ function fairOf(quote: BookQuote): number | null {
   return paired ? paired.a : impliedProbability(quote.price ?? null);
 }
 
+/** One book's view of a side: its own probability, margin removed, at its own line. */
+export interface BookView {
+  line: number | null;
+  fair: number;
+}
+
+/**
+ * The middle book's probability of this side at THIS line.
+ *
+ * Each book's own two prices set its probability, and its line is then moved to the one
+ * being priced. Until 2026-12-24 the middle line counted as a coin flip whatever the books
+ * charged for it. A book at -3 (-125) does not think -3 is a coin flip, so every cheap price
+ * on the unpopular side read as an edge: the picks claimed +1.8% where +1.1% was there.
+ */
+export function fairFromBooks(
+  views: BookView[],
+  market: Market,
+  side: Side,
+  line: number | null,
+  model: MarginModel | null,
+): number | null {
+  const at: number[] = [];
+  for (const view of views) {
+    if (market === "moneyline") {
+      at.push(view.fair);
+      continue;
+    }
+    if (line === null || view.line === null || !model) continue;
+    // The size bands are fitted on spreads. A total looked up in them lands in the blowout
+    // band and overprices a point by about 13%, so it takes the league-wide figure.
+    const perPoint = pointsToProbability(model, market === "spread" ? view.line : null);
+    if (!(perPoint > 0)) continue;
+    const better = orientedLine(market, side, line) - orientedLine(market, side, view.line);
+    at.push(Math.min(0.99, Math.max(0.01, view.fair + better * perPoint)));
+  }
+  return median(at);
+}
+
 /**
  * Expected return per dollar staked, given a probability and an American price.
  *
@@ -290,19 +332,19 @@ export function shopSide(
     const mine = orientedLine(quote.market, quote.side, quote.line);
     const advantagePoints = mine - consensusOriented;
 
-    // Density at the size of THIS line, not the league average. Mismatched teams
-    // scatter further, so out at a 42-point spread a point buys markedly less
-    // probability than it does on a pick'em -- and quoting the league-wide figure out
-    // there is what put Notre Dame -42.5 at the top of the board.
-    const density = model ? pointsToProbability(model, consensusOriented) : 0;
-
-    // The consensus line is by definition the number the market treats as a coin flip.
-    // Standing that many points better than it moves the cover probability by the
-    // density, in the direction of the advantage.
-    const fairProbability =
-      density > 0
-        ? Math.min(0.99, Math.max(0.01, 0.5 + advantagePoints * density))
-        : null;
+    // A quote with only one price (typed in by hand) cannot have its margin removed, and
+    // its raw implied price would overstate the side. A coin flip at its own line is the
+    // best that can be said of it.
+    const fairProbability = fairFromBooks(
+      others.map((q) => ({
+        line: q.line,
+        fair: deVig(q.price ?? null, q.oppositePrice ?? null)?.a ?? 0.5,
+      })),
+      quote.market,
+      quote.side,
+      quote.line,
+      model,
+    );
 
     return {
       ...base,
@@ -319,7 +361,7 @@ export function shopSide(
           ? (fairProbability - base.breakEven) * 100
           : null,
       note:
-        density > 0
+        fairProbability !== null
           ? `${advantagePoints >= 0 ? "+" : ""}${advantagePoints.toFixed(1)} pts against ${others.length} other book${others.length === 1 ? "" : "s"}.`
           : "No fitted model for this league, so points cannot be priced.",
     };

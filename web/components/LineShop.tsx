@@ -4,13 +4,14 @@ import { Card } from "./ui";
 import { betHref } from "@/lib/bet-link";
 import { formatLine, formatPrice } from "@/lib/format";
 import type { ShopResult } from "@/lib/shop";
+import { PRICE_NOT_PROFIT } from "@/lib/shop-rule";
 import type { Side } from "@/lib/types";
 
 /**
- * Which book has the best of it, and whether that is enough to bet.
+ * Which book has the best price, and how it compares with a fair one.
  *
- * The headline is expected return per dollar, not the size of the gap, because the gap
- * is charged for in dollars. Rows that match the consensus land at about -4.5%, which
+ * The headline is the price against fair, per dollar, not the size of the gap, because the
+ * gap is charged for in dollars. Rows that match the consensus land at about -4.5%, which
  * is the hold and the correct answer for a board with no disagreement on it.
  */
 function label(side: Side, homeTeam: string, awayTeam: string): string {
@@ -60,8 +61,7 @@ export function LineShop({
             positive.length > 0 ? "text-emerald-300" : "text-slate-500"
           }`}
         >
-          {books} book{books === 1 ? "" : "s"} &middot; {positive.length} beat
-          {positive.length === 1 ? "s" : ""} the vig
+          {books} book{books === 1 ? "" : "s"} &middot; {positive.length} better than fair
         </span>
       </div>
 
@@ -138,9 +138,7 @@ export function LineShop({
 
       <p className="mt-2.5 text-[11px] leading-relaxed text-slate-600">
         Each book is measured against the median of the <em>others</em>, never including
-        itself. A point of line is worth about 3.2 points of win probability in the NFL
-        and 2.6 in college, against the 2.4 that &minus;110 charges &mdash; so a
-        one-point disagreement clears the vig and half a point does not.
+        itself, with each book&rsquo;s cut taken out of its own two prices. {PRICE_NOT_PROFIT}
       </p>
 
       <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">

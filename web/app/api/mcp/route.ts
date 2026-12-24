@@ -118,15 +118,15 @@ const handler = createMcpHandler(
       {
         title: "Line shop",
         description:
-          "Find where one sportsbook's price disagrees with the rest of the market, ranked by expected return against the other books' de-vigged consensus. " +
-          "Use when the user asks for outliers, value, the best price on something, or what is worth betting at a book. " +
+          "Find where one sportsbook's price disagrees with the rest of the market, ranked by how the price compares with fair (the other books' de-vigged consensus). " +
+          "Use when the user asks for outliers, value, or the best price on something. A good price is not a profit: this season's were worth about 0.5% less than they cost by kickoff, so never present one as a bet that makes money. " +
           "Offshore books are excluded unless include_offshore is true. Every row has as_of and stale (over 10 minutes old).",
         inputSchema: z.object({
           book: z.string().optional().describe('Only this book, e.g. "FanDuel".'),
           sport,
           date,
           market: z.enum(["moneyline", "spread", "total"]).optional(),
-          min_edge_pct: z.number().optional().describe("Only rows with at least this expected return, in percent."),
+          min_edge_pct: z.number().optional().describe("Only rows priced at least this much better than fair, in percent."),
           min_books: z.number().int().min(1).optional().describe("Minimum other books compared against (default 6; fewer is mostly noise)."),
           include_offshore: z.boolean().optional(),
           limit,

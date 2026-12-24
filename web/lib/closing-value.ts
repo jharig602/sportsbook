@@ -6,19 +6,14 @@
  * more than it cost at the close, on average, the edge was real; if it is worth less, the
  * gap was noise or a number the market had already left.
  *
- * Two differences from `shopSide`, both deliberate:
- *
- *   - **The juice counts.** `shopSide` calls the consensus line a coin flip. A book at
- *     -3 (-125) does not think -3 is a coin flip, and a pick chosen for its good price is
- *     exactly where that matters. Here each book's own two prices set its probability, and
- *     that is moved to the pick's line.
- *   - **No raw implied price as a fallback.** It still has the book's margin in it, which
- *     would make every pick look better. A book without both prices is left out.
+ * The math is the Shop's own (`fairFromBooks`), which counts the juice. It was written here
+ * first, and the Shop took it over on 2026-12-24 after this showed the difference. One rule
+ * is stricter here: a book without both prices is left out rather than guessed at.
  *
  * A whole-number line can push. That shrinks a return slightly towards zero and is ignored.
  */
 import { deVig, type MarginModel } from "./probability";
-import { median, orientedLine, pointsToProbability, ROBUST_CONSENSUS_BOOKS } from "./shop";
+import { fairFromBooks, ROBUST_CONSENSUS_BOOKS } from "./shop";
 import type { Market, Side } from "./types";
 
 export interface RawQuote {
@@ -70,19 +65,7 @@ export function fairAtLine(
   model: MarginModel | null,
   minBooks = ROBUST_CONSENSUS_BOOKS,
 ): number | null {
-  const views: number[] = [];
-  for (const q of quotes) {
-    // Leave-one-out: a book must not vouch for its own price.
-    if (q.book === pick.book) continue;
-    if (pick.market === "moneyline") {
-      views.push(q.fair);
-      continue;
-    }
-    if (pick.line === null || q.line === null || !model) continue;
-    const better = orientedLine(pick.market, pick.side, pick.line) - orientedLine(pick.market, pick.side, q.line);
-    // The size bands are fitted on spreads, so a total takes the league-wide figure.
-    const perPoint = pointsToProbability(model, pick.market === "spread" ? q.line : null);
-    views.push(Math.min(0.99, Math.max(0.01, q.fair + better * perPoint)));
-  }
-  return views.length < minBooks ? null : median(views);
+  // Leave-one-out: a book must not vouch for its own price.
+  const others = quotes.filter((q) => q.book !== pick.book && (pick.market === "moneyline" || q.line !== null));
+  return others.length < minBooks ? null : fairFromBooks(others, pick.market, pick.side, pick.line, model);
 }

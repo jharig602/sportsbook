@@ -29,6 +29,7 @@ import { createHash } from "node:crypto";
 import type { BoardEdge } from "./board-shop";
 import type { CensusRow } from "./edge-calibration";
 import { databaseUrl } from "./env";
+import { shopRuleSql } from "./shop-rule";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let pool: any = null;
@@ -144,25 +145,27 @@ export async function recordLineCensus(
   return { considered: rows.length, written, skipped };
 }
 
-const CENSUS = `
+const census = (which: "now" | "before") => `
 SELECT census_id, league, event_id, book, market, side, line, price,
        consensus_line, consensus_probability, fair_probability, break_even,
        edge_points, books_compared, thin_consensus
   FROM line_census
+ WHERE rule_version_id = ${shopRuleSql(which)}
 `;
 
 /**
- * Every censused line, for fitting the calibration.
+ * Every line censused under one version of the math, for fitting the calibration. Never
+ * both at once: the edge being tested is the math's own claim.
  *
  * Returns nothing rather than throwing when the table is not there yet: a database one
  * migration behind is a normal state during a deploy, and a page that will not render
  * because a measurement is missing is worse than one that renders without it.
  */
-export async function listCensus(): Promise<CensusRow[]> {
+export async function listCensus(which: "now" | "before" = "now"): Promise<CensusRow[]> {
   const db = await getPool();
   if (!db) return [];
   try {
-    const result = await db.query(CENSUS);
+    const result = await db.query(census(which));
     return (result.rows as Record<string, unknown>[]).map((row) => ({
       census_id: String(row.census_id),
       league: String(row.league),

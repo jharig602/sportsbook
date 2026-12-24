@@ -100,5 +100,5 @@ test("names match without caring about case or stray spaces", () => {
 test("the cost is said in cents, the unit the choice is made in", () => {
   assert.equal(describeCost(-0.023), "costs about 2¢ per $1 in vig");
   assert.equal(describeCost(-0.004), "costs about 0.4¢ per $1 in vig");
-  assert.equal(describeCost(0.012), "+1.2% expected");
+  assert.equal(describeCost(0.012), "priced 1.2% better than fair");
 });

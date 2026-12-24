@@ -50,6 +50,7 @@ import { nflWeek, seasonOpener } from "./season-db";
 import { activeBets, recordResult, type Bet, type GradedRow } from "./settle";
 import { getFavourites, getPools, getTax, setPools } from "./settings-db";
 import { shopAll } from "./shop";
+import { PRICE_NOT_PROFIT } from "./shop-rule";
 import { survivorPlans, type SurvivorPlans } from "./survivor-plans";
 import { entryOdds } from "./survivor-view";
 import { boostNeeded, bonusValue, DEFAULT_TAX, type TaxSetting } from "./tax";
@@ -226,15 +227,15 @@ export async function getShop(input: ShopInput, now = new Date(), deps: ToolDeps
   } else {
     const best = out[0];
     lines_.push(
-      `${positive} of ${rows.length} lines beat the vig${where}. Best: ${best.book} ${best.bet} ${american(best.price)} (${best.game}), ` +
-        `${best.edge_pct !== null && best.edge_pct > 0 ? "+" : ""}${best.edge_pct}% expected return against ${best.books_compared} books.`,
+      `${positive} of ${rows.length} lines are priced better than fair${where}. Best price: ${best.book} ${best.bet} ${american(best.price)} (${best.game}), ` +
+        `${best.edge_pct !== null && best.edge_pct > 0 ? "+" : ""}${best.edge_pct}% against fair, from ${best.books_compared} other books.`,
     );
-    if (positive === 0) lines_.push("Nothing clears the vig; a book matching consensus sits near -4.5%.");
+    lines_.push(positive === 0 ? "A book matching the others sits near -4.5%." : PRICE_NOT_PROFIT);
     lines_.push(freshnessLine(out, now));
     if (thin) lines_.push(`${thin} rows compared against fewer than ${minBooks} books were left out (mostly noise).`);
   }
   if (blowouts) lines_.push(`${blowouts} rows on games of ${DEFAULT_MAX_SPREAD}+ points are hidden, as on the Shop page.`);
-  return { summary: lines_.join(" "), data: { rows: out, matching: rows.length, beat_the_vig: positive } };
+  return { summary: lines_.join(" "), data: { rows: out, matching: rows.length, better_than_fair: positive } };
 }
 
 /* ------------------------------------------------------------------ 2/3. boost and bonus finders */
@@ -536,7 +537,7 @@ export async function getGame(
   const summary = [
     `${out.game}, ${new Date(game.commenceTime).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" })} ET.`,
     spread !== undefined && spread !== null ? `Board: ${game.homeTeam} ${spread > 0 ? "+" : ""}${spread}` + (total ? `, total ${total}.` : ".") : "",
-    shop[0] && (shop[0].edge_pct ?? 0) > 0 ? `Best price: ${shop[0].book} ${shop[0].bet} ${american(shop[0].price)}, +${shop[0].edge_pct}%.` : "No book beats the vig on this game.",
+    shop[0] && (shop[0].edge_pct ?? 0) > 0 ? `Best price: ${shop[0].book} ${shop[0].bet} ${american(shop[0].price)}, +${shop[0].edge_pct}%.` : "No book is priced better than fair on this game.",
     `Board prices ${dk.stale ? "are over 10 min old" : "are fresh"}.`,
     matches.length > 1 ? `${matches.length - 1} other game(s) also match; see other_matches.` : "",
   ].filter(Boolean).join(" ");

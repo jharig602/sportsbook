@@ -166,6 +166,18 @@ const OPPOSITE: Record<Side, Side> = {
 };
 
 /**
+ * Are these two sides of one number?
+ *
+ * Home -3 and away +3.5 are different bets, so their two prices say nothing about the
+ * book's margin. Pairing them would read the gap between the numbers as a probability.
+ */
+function sameNumber(market: Market, a: number | null, b: number | null): boolean {
+  if (market === "moneyline") return true;
+  if (a === null || b === null) return false;
+  return market === "spread" ? a === -b : a === b;
+}
+
+/**
  * Everything known about one game, as quotes ready to shop.
  *
  * The board's own DraftKings numbers are folded in here rather than copied into
@@ -196,13 +208,14 @@ export function quotesForGame(
       const book = game[market];
       for (const [side, quote] of Object.entries(book) as [Side, { line: number | null; price: number | null }][]) {
         if (quote.price === null && quote.line === null) continue;
+        const other = book[OPPOSITE[side]];
         quotes.push({
           book: feedBook,
           market,
           side,
           line: market === "moneyline" ? null : quote.line,
           price: quote.price,
-          oppositePrice: book[OPPOSITE[side]]?.price ?? null,
+          oppositePrice: other && sameNumber(market, quote.line, other.line) ? other.price : null,
           observedAt: game.lastObserved,
           stale: isStale(game.lastObserved),
         });
@@ -230,7 +243,7 @@ export function quotesForGame(
       side: row.side,
       line: row.market === "moneyline" ? null : row.line,
       price: row.price,
-      oppositePrice: opposite?.price ?? null,
+      oppositePrice: opposite && sameNumber(row.market, row.line, opposite.line) ? opposite.price : null,
       observedAt: row.observed_at,
       stale: isStale(row.observed_at),
       ...(row.reference ? { reference: true } : {}),

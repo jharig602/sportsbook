@@ -19,11 +19,14 @@ import { fairAt } from "../lib/kalshi";
 import { kalshiHistory } from "../lib/kalshi-db";
 import type { MarginModel } from "../lib/probability";
 import { expectedRoi } from "../lib/shop";
+import { shopRuleSql } from "../lib/shop-rule";
 import { didWin, type Score } from "../lib/settle";
 import type { Market, Side } from "../lib/types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/** RULE=before measures the math used until 2026-12-24, which is what the notes quote. */
+const RULE = process.env.RULE === "before" ? "before" : "now";
 const CLOSE_HOURS = 12;
 const HOUR = 3_600_000;
 
@@ -39,10 +42,11 @@ const PICKS = `
   SELECT p.event_id, p.league, p.book, p.market, p.side, p.line, p.price, p.expected_roi, p.observed_at
     FROM shop_picks p JOIN shop_grades g USING (pick_id)
    WHERE NOT p.replayed AND p.price IS NOT NULL
-     AND g.rule_version_id = (SELECT rule_version_id FROM active_rule WHERE id = 1)`;
+     AND g.rule_version_id = ${shopRuleSql(RULE)}`;
 
 const CENSUS = `
-  SELECT event_id, league, book, market, side, line, price, expected_roi, observed_at FROM line_census`;
+  SELECT event_id, league, book, market, side, line, price, expected_roi, observed_at FROM line_census
+   WHERE rule_version_id = ${shopRuleSql(RULE)}`;
 
 interface Offer {
   event: string; league: string; book: string; market: Market; side: Side;

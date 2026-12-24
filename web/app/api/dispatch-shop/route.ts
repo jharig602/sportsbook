@@ -9,7 +9,8 @@ import { listSubscriptions, sendPush } from "@/lib/push";
 import { getMyBooks, notifiedOffers, recordNotified } from "@/lib/settings-db";
 import { selectAlerts, shopNotification, notificationRecord } from "@/lib/shop-alerts";
 import { recordLineCensus } from "@/lib/census";
-import { activeRuleVersion, recordShopPicks } from "@/lib/shop-picks";
+import { recordShopPicks } from "@/lib/shop-picks";
+import { SHOP_RULE_VERSION } from "@/lib/shop-rule";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
 
   try {
     const data = getData();
-    const [games, models, lines, myBooks, alreadySent, subscriptions, ruleVersion] =
+    const [games, models, lines, myBooks, alreadySent, subscriptions] =
       await Promise.all([
         data.games(),
         data.marginModels(),
@@ -49,16 +50,13 @@ export async function POST(request: Request) {
         getMyBooks(),
         notifiedOffers(),
         listSubscriptions(),
-        activeRuleVersion(),
       ]);
 
     const shop = buildBoardShop(games, lines, models);
 
     // Every row the rule calls profitable, not just the ones loud enough to notify.
     // The notification bar measures the notification bar; this measures the rule.
-    const recorded = ruleVersion
-      ? await recordShopPicks(shop.positive, ruleVersion).catch(() => null)
-      : null;
+    const recorded = await recordShopPicks(shop.positive, SHOP_RULE_VERSION).catch(() => null);
 
     // And every line it could compare at all, including the ones it says not to bet.
     //
@@ -67,9 +65,7 @@ export async function POST(request: Request) {
     // even when the rule is sound, and from inside it there is no way to tell how much of
     // the shortfall is the selection. The census has no such filter, so the negative rows
     // are what make the positive ones interpretable.
-    const censused = ruleVersion
-      ? await recordLineCensus(shop.rows, ruleVersion).catch(() => null)
-      : null;
+    const censused = await recordLineCensus(shop.rows, SHOP_RULE_VERSION).catch(() => null);
 
     // Recording is done; pushing is optional. `?notify=0` keeps the measurement running
     // with the phone quiet. The owner switched these alerts off (2026-09-25) -- they want

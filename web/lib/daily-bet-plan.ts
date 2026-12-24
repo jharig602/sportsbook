@@ -17,8 +17,6 @@ import { bestSameGameParlays, sgpGamesFromBoard, type SgpPick } from "./sgp";
 import { collapseByOutcome } from "./shop-record";
 
 export interface DailyBetView extends DailyPick {
-  /** Graded line-shopping picks the learning drew on, across every market. */
-  gradedTotal: number;
   myBooks: string[];
   /**
    * How much of a measured edge has actually turned up, or null while there is too
@@ -37,7 +35,7 @@ export interface DailyBetView extends DailyPick {
 
 export async function dailyBet(ownerId: string): Promise<DailyBetView> {
   const data = getData();
-  const [games, models, scores, lines, ledger, results, grades, myBooks, maxSpread, census, favourites] =
+  const [games, models, scores, lines, ledger, results, grades, gradesBefore, myBooks, maxSpread, census, favourites] =
     await Promise.all([
     data.games(),
     data.marginModels(),
@@ -46,6 +44,7 @@ export async function dailyBet(ownerId: string): Promise<DailyBetView> {
     listBets(ownerId).catch(() => []),
     data.results().catch(() => []),
     data.shopGrades().catch(() => []),
+    data.shopGradesBefore().catch(() => []),
     getMyBooks().catch(() => [] as string[]),
     getMaxSpread(),
     // Every line the board could compare, bet or not. The negative rows are what make
@@ -70,7 +69,11 @@ export async function dailyBet(ownerId: string): Promise<DailyBetView> {
     open: openEvents(ledger, settled),
     // One result per outcome: a game quoted well at five books is one piece of evidence,
     // not five, and learning from the raw rows would let it count five times.
-    grades: collapseByOutcome(grades),
+    //
+    // The old math's picks count too. Its record is what keeps this off NFL spreads (they won
+    // well short of what was predicted), and a change of math is no reason to try them again.
+    // It overcorrects by the half point the old math was generous, which errs towards no bet.
+    grades: collapseByOutcome([...grades, ...gradesBefore]),
     maxSpread,
     // A no-op until the slope clears its own error bar. An unproven discount is a guess,
     // and guessing here would invent the quantity being measured.
@@ -91,5 +94,5 @@ export async function dailyBet(ownerId: string): Promise<DailyBetView> {
       minEdgePoints: MIN_ALERT_EDGE_POINTS,
     })[0] ?? null;
 
-  return { ...pick, gradedTotal: grades.length, myBooks, sameGame, calibration };
+  return { ...pick, myBooks, sameGame, calibration };
 }

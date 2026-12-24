@@ -96,10 +96,14 @@ test("the real case end to end: DK -1.5 juiced against MGM -1", () => {
   const mgm = rows.find((r) => r.book === "BetMGM" && r.market === "spread" && r.side === "home")!;
   assert.equal(mgm.consensusLine, -1.5);
   assert.equal(mgm.advantagePoints, 0.5);
-  // Half a point is real and in MGM's favour, and still does not cover the hold —
-  // which is what the hand check found.
-  assert.ok(mgm.expectedRoi! < 0);
-  assert.ok(mgm.expectedRoi! > -0.03, "but it is markedly better than the -4.5% baseline");
+  // Half a point is real and in MGM's favour, but DK's +102 is already paying for it: DK
+  // makes home -1.5 a 47.4% bet, so MGM's -1 is about 49%, and worse than an even line at
+  // -110. Counting DK's number as a coin flip had this at -1.5%.
+  assert.ok(Math.abs(mgm.fairProbability! - 0.49) < 0.002, `${mgm.fairProbability}`);
+  assert.ok(mgm.expectedRoi! < -0.05);
+  // The side worth having at MGM is the one DK charges -122 for.
+  const away = rows.find((r) => r.book === "BetMGM" && r.market === "spread" && r.side === "away")!;
+  assert.ok(away.expectedRoi! > -0.035 && away.expectedRoi! < 0);
 });
 
 test("a genuinely stale second book shows up as positive return", () => {
@@ -115,6 +119,14 @@ test("a genuinely stale second book shows up as positive return", () => {
   assert.ok(mgm.expectedRoi! > 0);
   // And the board's ranking puts it first without being told to.
   assert.equal(rows[0].book, "BetMGM");
+});
+
+test("two sides of different numbers are not paired", () => {
+  // Home -1 and away +1.5 are different bets, so their prices do not add up to a margin.
+  const [home] = quotesForGame(undefined, [row({}), row({ quote_id: "q2", side: "away", line: 1.5 })], "DraftKings", FIXTURE_NOW);
+  assert.equal(home.oppositePrice, null);
+  const [paired] = quotesForGame(undefined, [row({}), row({ quote_id: "q2", side: "away", line: 1 })], "DraftKings", FIXTURE_NOW);
+  assert.equal(paired.oppositePrice, -110);
 });
 
 test("a missing game still prices stored books against each other", () => {

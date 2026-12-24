@@ -5,6 +5,7 @@ import { betHref } from "@/lib/bet-link";
 import type { BoardEdge } from "@/lib/board-shop";
 import type { DailyBetView } from "@/lib/daily-bet-plan";
 import { formatKickoff } from "@/lib/format";
+import { PRICE_NOT_PROFIT } from "@/lib/shop-rule";
 
 function signed(n: number): string {
   return n > 0 ? `+${n}` : String(n);
@@ -30,7 +31,7 @@ function betLabel(row: BoardEdge): string {
 }
 
 /**
- * The one bet worth making today, or a plain statement that there is none.
+ * The likeliest winner among today's best prices, or a plain statement that there is none.
  *
  * "None" is shown rather than hidden because it is the most common and most useful
  * answer: a card that only appears on good days teaches you nothing on the others, and
@@ -47,8 +48,8 @@ export function DailyBetCard({ view }: { view: DailyBetView }) {
         </h2>
         <span className="text-[11px] text-slate-500">
           {view.qualifying > 0
-            ? `${view.qualifying} bet${view.qualifying === 1 ? "" : "s"} clear the edge`
-            : "none clear the edge"}
+            ? `${view.qualifying} good price${view.qualifying === 1 ? "" : "s"}`
+            : "no price good enough"}
         </span>
       </header>
 
@@ -73,7 +74,7 @@ export function DailyBetCard({ view }: { view: DailyBetView }) {
                   Wins about <span className="font-semibold text-slate-100">{pct(p)}</span> of the
                   time &middot;{" "}
                   <span className="text-emerald-300">
-                    +{(roi * 100).toFixed(1)}% expected
+                    priced {(roi * 100).toFixed(1)}% better than fair
                   </span>{" "}
                   &middot; {edgePoints.toFixed(1)} pts over break-even
                 </p>
@@ -153,7 +154,7 @@ export function DailyBetCard({ view }: { view: DailyBetView }) {
                 <span className="font-semibold text-slate-100">{pct(view.parlay.p)}</span>{" "}
                 &middot;{" "}
                 <span className="text-emerald-300">
-                  +{(view.parlay.roi * 100).toFixed(1)}% expected
+                  priced {(view.parlay.roi * 100).toFixed(1)}% better than fair
                 </span>
               </p>
               <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">
@@ -242,12 +243,10 @@ export function DailyBetCard({ view }: { view: DailyBetView }) {
       ) : null}
 
       <p className="border-t border-edge/70 px-3.5 py-2 text-[10px] leading-relaxed text-slate-600">
-        The likeliest winner among bets that beat the house edge by at least 1.5 points,
+        {PRICE_NOT_PROFIT} The likeliest winner among prices at least 1.5 points past break-even,
         at {view.myBooks.length > 0 ? "your books" : "any book (choose yours below)"}, never on a
         game you already hold. Each estimate is corrected by how that kind of pick has
-        actually done — {view.gradedTotal} graded so far — shrunk so a hot or cold streak
-        cannot swing it. More accurate over time is the goal; more wins every week is not
-        something any honest system can promise.
+        actually done, shrunk so a hot or cold streak cannot swing it.
       </p>
     </section>
   );

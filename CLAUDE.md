@@ -146,14 +146,26 @@ Three markets are collected, graded and shopped, but they are **not equally mode
 - **Moneyline** — shopped against other books' de-vigged prices, no model needed, and
   **band-limited**: outside roughly even money it refuses to quote a return, because
   multiplicative de-vig breaks in the tails. That refusal killed the 79 phantom +37%s.
-- **Totals** — graded correctly (`grade_total` is right), but **priced with the margin
-  model**. `shop.ts` has no totals branch, so a total falls through to
-  `pointsToProbability(model, consensusOriented)` and `sdForSpread` looks up a 40.5
-  *total* in the |home_spread| buckets. It lands in the extreme-blowout band (sd 13.63
-  vs league 15.43), overstating a point of total by ~13%, or falls off the table and
-  silently reverts to the league figure. **There is no totals model.** `historical_lines`
-  has the closing totals and `game_results` the scores, so one is fittable on the same
-  backfill; until it is, treat totals edges on Shop as approximate.
+- **Totals** — graded correctly (`grade_total` is right), and priced with the margin
+  model's **league-wide** spread of results. Until 2026-12-24 a 40.5 *total* was looked up
+  in the |home_spread| buckets, landed in the blowout band and overstated a point by ~13%.
+  **There is still no totals model.** `historical_lines` has the closing totals and
+  `game_results` the scores, so one is fittable on the same backfill.
+
+**The fair chance counts what each book charges** (`fairFromBooks`, `shop.ts`, 2026-12-24).
+Each other book's two prices set its probability at its own line, that is moved to the line
+being priced, and the middle book is the answer. Before, the middle line was a coin flip
+whatever it cost, so any cheap price on the unpopular side read as an edge.
+
+**The shop has its own version stamp** (`SHOP_RULE_VERSION`, `shop-rule.ts`). It used to
+borrow the line-MOVE rule's id, so changing either would have reset the other's record. Bump
+it whenever `shopSide` would answer differently. Record shows the two versions one at a time
+(`?rule=before`), and the census calibration reads only the current one. **The bet of the day
+still learns from both**: the old record is what keeps it off NFL spreads.
+
+**Shop wording: a good price, never a profit** (`PRICE_NOT_PROFIT`). The number is "vs fair"
+or "best price", on the Shop, the game page, the bet of the day, its push and `get_shop`. Do
+not bring back "beats the vig" or "expected return" there.
 
 The **Record** page has **two sources**, and they are never pooled:
 
@@ -185,13 +197,15 @@ rate no season settles it, so do not present a top band, or a best cell, as a wa
 `closing-value`, 2026-12-24; rules fixed before the first run). 2,573 separate live results,
 valued at the other books' last prices before kickoff with the juice counted, were worth
 **-0.5% +/- 0.3**, against +1.8% claimed. The method checks out: every priced line came out
--4.4% and really returned -4.3%. Part of the claim was never there: `shopSide` calls the
-consensus line a coin flip whatever it costs, and counting the juice cuts +1.8% to +1.1% at
+-4.4% and really returned -4.3%. Part of the claim was never there: `shopSide` called the
+consensus line a coin flip whatever it cost, and counting the juice cuts +1.8% to +1.1% at
 the moment of the pick. The rest was gone by kickoff. No band or cell clears zero after
 allowing for how many were looked at (5%+ picks +0.1 +/- 2.4; college moneylines
 +0.7 +/- 0.8, and Kalshi's close put all moneylines at -0.6 +/- 1.0). This is a real answer,
 not "luck": shopping saves about four points against blind betting and does not beat the
-market. 1,087 of 4,844 picks had no later price from three books and are not covered.
+market. 1,087 of 4,844 picks had no later price from three books and are not covered. These
+figures and the ones above are the OLD math's: run either workflow with `rule: before` to
+repeat them, or `now` for the current one.
 
 Only shopping has a **calibration** table, because only it states a probability. A band
 is judged against *its own claim*, not break-even: predicting 42% and delivering 42% is

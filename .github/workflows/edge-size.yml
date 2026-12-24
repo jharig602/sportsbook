@@ -5,6 +5,12 @@ name: edge-size
 
 on:
   workflow_dispatch:
+    inputs:
+      rule:
+        description: Which version of the shop math (web/lib/shop-rule.ts)
+        type: choice
+        options: [now, before]
+        default: now
 
 jobs:
   measure:
@@ -12,6 +18,7 @@ jobs:
     timeout-minutes: 10
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      RULE: ${{ inputs.rule }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

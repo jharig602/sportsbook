@@ -89,7 +89,7 @@ export function BackingCard({ plan }: { plan: BackingPlan }) {
       <p className="border-t border-edge/70 px-3.5 py-2 text-[10px] leading-relaxed text-slate-600">
         {plan.allNegative
           ? "Every way in loses money in expectation — this is which loses least, not whether to bet."
-          : "One of these actually clears the vig, which is rare enough to be worth noticing."}
+          : "One of these is priced better than fair, which is rare enough to be worth noticing."}
         {gap !== null ? (
           <>
             {" "}

@@ -29,6 +29,7 @@
 import { buildBoardShop } from "../lib/board-shop";
 import { buildBoard } from "../lib/data";
 import { recordShopPicks } from "../lib/shop-picks";
+import { SHOP_RULE_VERSION } from "../lib/shop-rule";
 import type { BookLineRow } from "../lib/book-lines";
 import type { MarginModel } from "../lib/probability";
 
@@ -110,15 +111,6 @@ async function main(): Promise<number> {
   const { Pool } = await import("pg");
   db = new Pool({ connectionString: url, ssl: { rejectUnauthorized: false }, max: 3 });
 
-  const ruleRows = await query<{ rule_version_id: string }>(
-    "SELECT rule_version_id FROM active_rule WHERE id = 1",
-  );
-  const ruleVersion = ruleRows[0]?.rule_version_id;
-  if (!ruleVersion) {
-    console.error("No active rule version. The pipeline has never run; nothing to stamp.");
-    return 2;
-  }
-
   const models: Record<string, MarginModel> = {};
   for (const row of await query<any>(MODELS)) {
     models[row.league] = {
@@ -160,7 +152,7 @@ async function main(): Promise<number> {
     positiveSeen += shop.positive.length;
     if (shop.positive.length === 0) continue;
 
-    const result = await recordShopPicks(shop.positive, ruleVersion, at, true);
+    const result = await recordShopPicks(shop.positive, SHOP_RULE_VERSION, at, true);
     written += result.written;
     if (result.written > 0) {
       cycleSummaries.push({ at, positive: shop.positive.length, written: result.written });
@@ -171,7 +163,7 @@ async function main(): Promise<number> {
     JSON.stringify({
       type: "shop_replay_summary",
       ran_at: new Date().toISOString(),
-      rule_version: ruleVersion,
+      rule_version: SHOP_RULE_VERSION,
       cycles: cycles.length,
       positive_rows_seen: positiveSeen,
       picks_written: written,

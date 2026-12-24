@@ -76,7 +76,7 @@ export async function POST(request: Request) {
       title: "Bet of the day",
       body:
         `${who}${number}${price} at ${row.book} — wins ~${Math.round(p * 100)}%, ` +
-        `+${(roi * 100).toFixed(1)}% expected.${parlayText}`,
+        `priced ${(roi * 100).toFixed(1)}% better than fair.${parlayText}`,
       tag: "bet-of-the-day",
       renotify: true,
       url: "/shop",

@@ -277,7 +277,7 @@ export function pickDailyBet(
         "your teams.";
     } else {
       reason =
-        `Nothing at your books clears the house edge by ${minEdge} points today. ` +
+        `No price at your books is ${minEdge} points past break-even today. ` +
         "That is the usual answer, and the right one to act on.";
     }
   }
